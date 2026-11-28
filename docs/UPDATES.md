@@ -1,7 +1,7 @@
 # Updates
 
-The desktop companion and Rust controller core should update from the
-ControlON GitHub repository after it is created.
+The desktop companion and Rust controller core should update from
+[kuberbassi/controlon](https://github.com/kuberbassi/controlon).
 
 ## Release flow
 
@@ -20,5 +20,4 @@ Installed mode can update under the user's app-data folder. Portable mode must
 stage updates beside the executable and explain when that folder cannot be
 written. The user can turn automatic checks and installs off.
 
-This is the update plan only. The repository, release workflow, and updater do
-not exist yet.
+The repository exists, but has no release workflow or updater yet.

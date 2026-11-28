@@ -32,6 +32,13 @@ screen is not connected to the controller core yet.
 
 ## Build the Rust core
 
+Clone the project with its gamepad backend:
+
+```powershell
+git clone --recurse-submodules https://github.com/kuberbassi/controlon.git
+cd controlon
+```
+
 ```powershell
 cargo test --manifest-path controlon-core/Cargo.toml --offline
 cargo build --manifest-path controlon-core/Cargo.toml --release --offline

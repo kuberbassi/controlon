@@ -55,8 +55,8 @@ Android client still need to connect these layers.
 2. Windows companion runtime, tray/startup behavior, and HIDMaestro connection.
 3. Android gamepad client with per-player identity and vibration mapping.
 4. Gyro steering/aim, editable layouts, and per-game control presets.
-5. GitHub releases for the companion and its matching Rust core, with verified
-   automatic updates. The project repository has not been created yet.
+5. GitHub releases for the companion and matching Rust core, then verified
+   automatic updates from `kuberbassi/controlon`.
 6. End-to-end checks with two phones, Steam, and representative retro
    emulators.
 

@@ -144,6 +144,8 @@
     .select-control { min-width: 135px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
     .update-card { grid-column: 1 / -1; }
     .update-source { margin: 3px 0 14px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+    .update-source a { color: var(--subtle); font-weight: 650; text-decoration: none; }
+    .update-source a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
     .github-mark { width: 19px; height: 19px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-muted); color: var(--text); }
     .github-mark svg { width: 14px; height: 14px; }
     .update-controls { margin-top: 5px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 20px; }
@@ -310,11 +312,11 @@
             <div class="setting-row"><div><div class="setting-name">Theme</div><div class="setting-help">Use a comfortable appearance.</div></div><select class="select-control" id="theme-select" aria-label="Color theme"><option value="system">System default</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
           </section>
           <section class="card settings-card update-card"><h2>Automatic updates</h2><p class="settings-desc">Get the companion and matching Rust core from one trusted release.</p>
-            <div class="update-source"><span class="github-mark"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.08c-3.1.68-3.76-1.32-3.76-1.32-.5-1.29-1.24-1.63-1.24-1.63-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15 1 1.71 2.62 1.22 3.26.93.1-.72.39-1.22.71-1.5-2.48-.28-5.09-1.24-5.09-5.52 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.06 1.15a10.65 10.65 0 0 1 5.57 0c2.12-1.45 3.05-1.15 3.05-1.15.61 1.54.23 2.68.12 2.96.71.78 1.14 1.78 1.14 3 0 4.29-2.61 5.23-5.1 5.5.4.35.76 1.02.76 2.07v3.08c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z"/></svg></span><span>GitHub Releases · project repository to come</span></div>
+            <div class="update-source"><span class="github-mark"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.08c-3.1.68-3.76-1.32-3.76-1.32-.5-1.29-1.24-1.63-1.24-1.63-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15 1 1.71 2.62 1.22 3.26.93.1-.72.39-1.22.71-1.5-2.48-.28-5.09-1.24-5.09-5.52 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.06 1.15a10.65 10.65 0 0 1 5.57 0c2.12-1.45 3.05-1.15 3.05-1.15.61 1.54.23 2.68.12 2.96.71.78 1.14 1.78 1.14 3 0 4.29-2.61 5.23-5.1 5.5.4.35.76 1.02.76 2.07v3.08c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z"/></svg></span><a href="https://github.com/kuberbassi/controlon/releases" target="_blank" rel="noopener noreferrer">GitHub Releases · ControlON</a></div>
             <div class="setting-row"><div><div class="setting-name">Check automatically</div><div class="setting-help">Check when ControlON starts, then occasionally.</div></div><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Check for updates automatically"></button></div>
             <div class="setting-row"><div><div class="setting-name">Install on restart</div><div class="setting-help">Stage verified updates and apply them when the app restarts.</div></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Install updates on restart"></button></div>
             <div class="setting-row"><div><div class="setting-name">Update Rust core with the app</div><div class="setting-help">Keep the controller core matched to this companion release.</div></div><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Update Rust core with the companion"></button></div>
-            <div class="update-controls"><div class="setting-help">Updates will come from the official ControlON GitHub repository.</div><button class="update-check" id="update-check" type="button">Check now</button></div>
+            <div class="update-controls"><div class="setting-help">The app and core will update together from verified releases.</div><button class="update-check" id="update-check" type="button">Check now</button></div>
           </section>
         </div>
         <p class="page-caption">Settings shown are design targets; Windows startup and tray behavior are not wired yet.</p>
@@ -400,7 +402,7 @@
       toastTimer = setTimeout(() => toast.classList.remove('show'), 2800);
     });
     document.getElementById('update-check').addEventListener('click', () => {
-      toast.textContent = 'The ControlON GitHub repository and updater are not set up yet.';
+      toast.textContent = 'No ControlON release is published yet. The updater is still in development.';
       toast.classList.add('show');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => toast.classList.remove('show'), 2800);

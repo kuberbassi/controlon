@@ -20,5 +20,4 @@ Android Keystore. The protocol is not end-to-end deployed yet; do not expose a
 network listener or claim the app is secure until those pieces are connected
 and verified.
 
-Report security issues privately to the repository owner after the public
-project repository is created.
+Report suspected security issues privately to `@kuberbassi` through GitHub.
