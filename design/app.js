@@ -138,7 +138,9 @@
     lastConnectedCount = connected;
 
     if (enableDriverBtn) {
-      enableDriverBtn.hidden = Boolean(status.elevated);
+      const driverText = String(status.driver || '');
+      const starting = driverText.includes('Waiting') || driverText.includes('Starting');
+      enableDriverBtn.hidden = Boolean(status.elevated) || Boolean(status.driverReady) || starting;
     }
     if (hostAddressChip && status.address && status.port) {
       currentHostEndpoint = `${status.address}:${status.port}`;

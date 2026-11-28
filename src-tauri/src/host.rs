@@ -528,6 +528,14 @@ impl HostService {
         let (bridge, events) = BridgeClient::new(bridge_exe);
         dispatch_rumble_events(events, data.clone());
 
+        let init_bridge = bridge.clone();
+        thread::Builder::new()
+            .name("controlon-driver-init".into())
+            .spawn(move || {
+                let _ = init_bridge.initialize_and_firewall();
+            })
+            .ok();
+
         let listener = TcpListener::bind(("0.0.0.0", PORT))
             .map_err(|error| format!("ControlON could not listen on port {PORT}: {error}"))?;
         listener

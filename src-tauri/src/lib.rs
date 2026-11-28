@@ -45,10 +45,23 @@ fn open_external_url(url: String) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        std::process::Command::new("cmd")
-            .args(["/c", "start", "", &url])
-            .spawn()
-            .map_err(|e| format!("Could not open browser: {e}"))?;
+        use std::iter;
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let verb: Vec<u16> = "open".encode_utf16().chain(iter::once(0)).collect();
+        let target: Vec<u16> = url.encode_utf16().chain(iter::once(0)).collect();
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (result as isize) <= 32 {
+            return Err("Could not open browser.".into());
+        }
     }
     #[cfg(not(windows))]
     {
