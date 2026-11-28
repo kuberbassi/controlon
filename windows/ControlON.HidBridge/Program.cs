@@ -8,20 +8,14 @@ internal static class Program
     private static int Main()
     {
         using var host = new HidMaestroPadHost();
+        var initialized = false;
         host.RumbleReceived += feedback => Write(new BridgeResponse(
             "rumble", Slot: feedback.PlayerSlot,
             Low: feedback.LowFrequency, High: feedback.HighFrequency));
 
-        try
-        {
-            host.Initialize();
-            Write(new BridgeResponse("ready"));
-        }
-        catch (Exception error)
-        {
-            Write(new BridgeResponse("error", Message: error.Message));
-            return 1;
-        }
+        // Keep the companion idle at sign-in. HIDMaestro loads and installs
+        // only when the first phone actually connects.
+        Write(new BridgeResponse("ready"));
 
         while (Console.ReadLine() is { } line)
         {
@@ -33,6 +27,12 @@ internal static class Program
                 switch (type)
                 {
                     case "connect":
+                        if (!initialized)
+                        {
+                            host.Initialize();
+                            initialized = true;
+                            Write(new BridgeResponse("initialized"));
+                        }
                         host.ConnectPlayer(
                             root.GetProperty("slot").GetInt32(),
                             root.GetProperty("phoneId").GetString() ?? throw new InvalidDataException("Phone ID is required."));

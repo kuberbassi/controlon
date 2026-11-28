@@ -30,6 +30,9 @@
                                    "nsis"
                                ],
                    "createUpdaterArtifacts":  true,
+                   "resources":  {
+                                     "../windows/ControlON.HidBridge/bin/Release/net10.0-windows10.0.26100.0/win-x64/publish/ControlON.HidBridge.exe":  "bin/ControlON.HidBridge.exe"
+                                 },
                    "windows":  {
                                    "nsis":  {
                                                 "installMode":  "currentUser"

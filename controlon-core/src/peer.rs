@@ -64,6 +64,30 @@ impl HostPeer {
         first_packet: &[u8],
         now_ms: u64,
     ) -> Result<(Self, Vec<u8>), PeerError> {
+        Self::accept_with_pairing(
+            router,
+            phone,
+            device_secret,
+            host_nonce,
+            phone_nonce,
+            first_packet,
+            now_ms,
+            false,
+        )
+    }
+
+    /// Accept a phone with the same handshake while reporting whether this
+    /// socket completed the one-time first pairing.
+    pub fn accept_with_pairing(
+        router: &mut ControllerRouter,
+        phone: PhoneId,
+        device_secret: &[u8; 32],
+        host_nonce: &[u8; 32],
+        phone_nonce: &[u8; 32],
+        first_packet: &[u8],
+        now_ms: u64,
+        newly_paired: bool,
+    ) -> Result<(Self, Vec<u8>), PeerError> {
         let mut cipher = SessionCipher::new(
             device_secret,
             host_nonce,
@@ -87,7 +111,7 @@ impl HostPeer {
         };
         let welcome = WireMessage::Welcome {
             slot,
-            newly_paired: false,
+            newly_paired,
             player_label: format!("Player {}", slot.index() + 1),
         };
         let welcome_packet = peer.seal_message(&welcome)?;

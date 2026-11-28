@@ -1,6 +1,9 @@
-use controlon_core::ControllerRouter;
+mod host;
+mod secret_store;
+
+use host::{HostService, HostStatus, PairingInfo};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use tauri::State;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -9,8 +12,16 @@ use tauri::{
 
 struct AppState {
     quit: AtomicBool,
-    #[allow(dead_code)]
-    router: Mutex<ControllerRouter>,
+}
+
+#[tauri::command]
+fn get_host_status(host: State<'_, HostService>) -> HostStatus {
+    host.status()
+}
+
+#[tauri::command]
+fn start_pairing(host: State<'_, HostService>) -> Result<PairingInfo, String> {
+    host.start_pairing()
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -36,7 +47,6 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(AppState {
             quit: AtomicBool::new(false),
-            router: Mutex::new(ControllerRouter::default()),
         })
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
@@ -47,6 +57,15 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
+            let data_dir = app.path().app_data_dir()?;
+            let bridge_path = app
+                .path()
+                .resource_dir()?
+                .join("bin")
+                .join("ControlON.HidBridge.exe");
+            let host = HostService::start(data_dir, bridge_path).map_err(std::io::Error::other)?;
+            app.manage(host);
+
             if !start_in_tray {
                 if let Some(config) = app.config().app.windows.first().cloned() {
                     WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
@@ -87,6 +106,7 @@ pub fn run() {
             tray.build(app)?;
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![get_host_status, start_pairing])
         .build(tauri::generate_context!())
         .expect("failed to build ControlON");
 
