@@ -543,10 +543,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         client.connect(hostsSpec, code)
     }
 
-    override fun onPadInputChanged(buttonPressed: Boolean) {
+    override fun onPadInputChanged(buttonPressed: Boolean, isDragTick: Boolean) {
         client.notifyInputChanged()
         if (buttonPressed && touchHapticsEnabled) {
-            triggerTouchTick()
+            triggerTouchTick(isDragTick)
         }
     }
 
@@ -626,7 +626,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         // Boost curve so medium game rumble drives phone motors strongly, up to max 255
         val boosted = Math.pow(rawStrength, 0.45)
         val strength = (boosted * rumbleStrength).coerceIn(0.0, 1.0)
-        val amplitude = (120 + strength * 135).toInt().coerceIn(120, 255)
+        val amplitude = (160 + strength * 95).toInt().coerceIn(160, 255)
         val now = SystemClock.elapsedRealtime()
         if (now - lastRumbleAt < 65L && abs(amplitude - lastRumbleAmp) < 40) {
             uiHandler.postDelayed(rumbleAutoStop, 450L)
@@ -636,9 +636,9 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         lastRumbleAmp = amplitude
         val motor = vibrator()
         val effect = if (motor.hasAmplitudeControl()) {
-            VibrationEffect.createOneShot(220L, amplitude)
+            VibrationEffect.createOneShot(250L, amplitude)
         } else {
-            VibrationEffect.createWaveform(longArrayOf(0, 220), intArrayOf(0, 255), -1)
+            VibrationEffect.createWaveform(longArrayOf(0, 250), intArrayOf(0, 255), -1)
         }
         vibrateEffect(effect)
         uiHandler.postDelayed(rumbleAutoStop, 450L)
@@ -655,11 +655,18 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         vibrateEffect(effect)
     }
 
-    private fun triggerTouchTick() {
+    private fun triggerTouchTick(isDrag: Boolean = false) {
         val motor = vibrator()
         if (!motor.hasVibrator()) return
-        val amp = if (motor.hasAmplitudeControl()) 90 else VibrationEffect.DEFAULT_AMPLITUDE
-        vibrateEffect(VibrationEffect.createOneShot(14L, amp))
+        val duration = if (isDrag) 12L else 20L
+        val amp = if (motor.hasAmplitudeControl()) {
+            val base = if (isDrag) 160 else 190
+            val span = if (isDrag) 95 else 65
+            (base + span * rumbleStrength).toInt().coerceIn(base, 255)
+        } else {
+            VibrationEffect.DEFAULT_AMPLITUDE
+        }
+        vibrateEffect(VibrationEffect.createOneShot(duration, amp))
     }
 
     private fun vibrateEffect(effect: VibrationEffect) {

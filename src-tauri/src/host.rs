@@ -302,8 +302,6 @@ impl BridgeClient {
     fn spawn_reader_buf<R: Read + Send + 'static>(&self, reader: BufReader<R>) {
         let state = self.state.clone();
         let events_tx = self.events_tx.clone();
-        let writer = self.writer.clone();
-        let writer = self.writer.clone();
         thread::Builder::new()
             .name("controlon-hid-status".into())
             .spawn(move || {
@@ -538,13 +536,6 @@ impl HostService {
         run_listener(listener, data.clone(), bridge.clone());
         run_udp_discovery(data.clone());
         run_watchdog(data.clone(), bridge.clone());
-
-        let init_bridge = bridge.clone();
-        let _ = thread::Builder::new()
-            .name("controlon-driver-init".into())
-            .spawn(move || {
-                let _ = init_bridge.initialize_and_firewall();
-            });
 
         Ok(Self { data, bridge })
     }

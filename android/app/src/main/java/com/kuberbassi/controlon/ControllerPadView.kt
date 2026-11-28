@@ -10,6 +10,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
@@ -45,7 +46,7 @@ enum class GyroTarget { OFF, RIGHT_STICK, LEFT_STICK }
  */
 class ControllerPadView(context: Context) : View(context) {
     interface Listener {
-        fun onPadInputChanged(buttonPressed: Boolean)
+        fun onPadInputChanged(buttonPressed: Boolean, isDragTick: Boolean = false)
     }
 
     var listener: Listener? = null
@@ -105,6 +106,15 @@ class ControllerPadView(context: Context) : View(context) {
     private var leftTrigger = 0
     private var rightTrigger = 0
     private var lastReportedButtons = 0
+    private var pendingPressHaptic = false
+    private var pendingDragHaptic = false
+    private var lastLeftStickTickX = 0f
+    private var lastLeftStickTickY = 0f
+    private var lastRightStickTickX = 0f
+    private var lastRightStickTickY = 0f
+    private var lastLeftTriggerBucket = 0
+    private var lastRightTriggerBucket = 0
+    private var lastAnalogTickAt = 0L
 
     private enum class Kind { BUTTON, DISC_DPAD, ABXY, LEFT_STICK, RIGHT_STICK, LEFT_TRIGGER, RIGHT_TRIGGER }
     private data class PointerControl(var kind: Kind, var bit: Int = 0)
@@ -748,11 +758,20 @@ class ControllerPadView(context: Context) : View(context) {
                     if (control.kind == Kind.LEFT_STICK) {
                         leftOriginX = if (floatingStick) px else g.leftStickX
                         leftOriginY = if (floatingStick) py else g.leftStickY
+                        pendingPressHaptic = true
                     } else if (control.kind == Kind.RIGHT_STICK) {
                         rightOriginX = if (floatingStick) px else g.rightStickX
                         rightOriginY = if (floatingStick) py else g.rightStickY
+                        pendingPressHaptic = true
+                    } else if (control.kind == Kind.LEFT_TRIGGER || control.kind == Kind.RIGHT_TRIGGER) {
+                        pendingPressHaptic = true
                     }
                     updateControl(id, px, py, g)
+                    if (control.kind == Kind.LEFT_STICK) {
+                        lastLeftStickTickX = leftX; lastLeftStickTickY = leftY
+                    } else if (control.kind == Kind.RIGHT_STICK) {
+                        lastRightStickTickX = rightX; lastRightStickTickY = rightY
+                    }
                 }
             }
             MotionEvent.ACTION_MOVE -> for (index in 0 until event.pointerCount)
@@ -762,9 +781,12 @@ class ControllerPadView(context: Context) : View(context) {
         }
         var currentButtons = 0
         for (c in active.values) currentButtons = currentButtons or c.bit
-        val newlyPressed = (currentButtons and lastReportedButtons.inv()) != 0
+        val newlyPressed = ((currentButtons and lastReportedButtons.inv()) != 0) || pendingPressHaptic
+        val isDragTick = !newlyPressed && pendingDragHaptic
+        pendingPressHaptic = false
+        pendingDragHaptic = false
         lastReportedButtons = currentButtons
-        listener?.onPadInputChanged(newlyPressed)
+        listener?.onPadInputChanged(newlyPressed || isDragTick, isDragTick)
         invalidate()
         return true
     }
@@ -793,8 +815,30 @@ class ControllerPadView(context: Context) : View(context) {
         when (ctrl.kind) {
             Kind.LEFT_STICK -> updateStick(x, y, left = true, g)
             Kind.RIGHT_STICK -> updateStick(x, y, left = false, g)
-            Kind.LEFT_TRIGGER -> leftTrigger = triggerValue(y, g.ltRect)
-            Kind.RIGHT_TRIGGER -> rightTrigger = triggerValue(y, g.rtRect)
+            Kind.LEFT_TRIGGER -> {
+                leftTrigger = triggerValue(y, g.ltRect)
+                val bucket = leftTrigger / 16384
+                if (bucket != lastLeftTriggerBucket) {
+                    lastLeftTriggerBucket = bucket
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastAnalogTickAt >= 36L) {
+                        lastAnalogTickAt = now
+                        pendingDragHaptic = true
+                    }
+                }
+            }
+            Kind.RIGHT_TRIGGER -> {
+                rightTrigger = triggerValue(y, g.rtRect)
+                val bucket = rightTrigger / 16384
+                if (bucket != lastRightTriggerBucket) {
+                    lastRightTriggerBucket = bucket
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastAnalogTickAt >= 36L) {
+                        lastAnalogTickAt = now
+                        pendingDragHaptic = true
+                    }
+                }
+            }
             Kind.DISC_DPAD -> {
                 val bits = discDpadBitsAt(x, y, g)
                 ctrl.bit = if (bits != 0) bits else ctrl.bit
@@ -823,7 +867,35 @@ class ControllerPadView(context: Context) : View(context) {
             val curved = normalized.pow(stickCurve.coerceIn(0.6f, 2.0f))
             dx = dx / magnitude * curved; dy = dy / magnitude * curved
         }
-        if (left) { leftX = dx; leftY = dy } else { rightX = dx; rightY = dy }
+        if (left) {
+            leftX = dx; leftY = dy
+            val dist = hypot(dx - lastLeftStickTickX, dy - lastLeftStickTickY)
+            val prevMag = hypot(lastLeftStickTickX, lastLeftStickTickY)
+            val curMag = hypot(dx, dy)
+            val hitRim = curMag >= 0.96f && prevMag < 0.96f
+            if (dist >= 0.22f || hitRim) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastAnalogTickAt >= 36L) {
+                    lastAnalogTickAt = now
+                    lastLeftStickTickX = dx; lastLeftStickTickY = dy
+                    pendingDragHaptic = true
+                }
+            }
+        } else {
+            rightX = dx; rightY = dy
+            val dist = hypot(dx - lastRightStickTickX, dy - lastRightStickTickY)
+            val prevMag = hypot(lastRightStickTickX, lastRightStickTickY)
+            val curMag = hypot(dx, dy)
+            val hitRim = curMag >= 0.96f && prevMag < 0.96f
+            if (dist >= 0.22f || hitRim) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastAnalogTickAt >= 36L) {
+                    lastAnalogTickAt = now
+                    lastRightStickTickX = dx; lastRightStickTickY = dy
+                    pendingDragHaptic = true
+                }
+            }
+        }
     }
 
     private fun triggerValue(y: Float, rect: RectF): Int {
@@ -835,10 +907,10 @@ class ControllerPadView(context: Context) : View(context) {
     private fun releasePointer(id: Int) {
         val control = active.remove(id) ?: return
         when (control.kind) {
-            Kind.LEFT_STICK -> { leftX = 0f; leftY = 0f }
-            Kind.RIGHT_STICK -> { rightX = 0f; rightY = 0f }
-            Kind.LEFT_TRIGGER -> leftTrigger = 0
-            Kind.RIGHT_TRIGGER -> rightTrigger = 0
+            Kind.LEFT_STICK -> { leftX = 0f; leftY = 0f; lastLeftStickTickX = 0f; lastLeftStickTickY = 0f }
+            Kind.RIGHT_STICK -> { rightX = 0f; rightY = 0f; lastRightStickTickX = 0f; lastRightStickTickY = 0f }
+            Kind.LEFT_TRIGGER -> { leftTrigger = 0; lastLeftTriggerBucket = 0 }
+            Kind.RIGHT_TRIGGER -> { rightTrigger = 0; lastRightTriggerBucket = 0 }
             Kind.DISC_DPAD -> { discDpadX = 0f; discDpadY = 0f }
             else -> Unit
         }
