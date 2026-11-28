@@ -1,0 +1,3 @@
+[submodule "third_party/HIDMaestro"]
+	path = third_party/HIDMaestro
+	url = https://github.com/hifihedgehog/HIDMaestro.git
