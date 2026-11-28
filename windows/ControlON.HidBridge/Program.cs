@@ -197,6 +197,7 @@ internal static class Program
                 Write(new BridgeResponse("error", Message: error.Message));
             }
         }
+        Log("Bridge input stream closed (EOF)");
     }
 
     private static void Write(BridgeResponse message)

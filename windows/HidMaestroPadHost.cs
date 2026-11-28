@@ -51,6 +51,29 @@ public sealed class HidMaestroPadHost : IDisposable
         if (string.IsNullOrWhiteSpace(stablePhoneKey))
             throw new ArgumentException("A stable paired-phone key is required.", nameof(stablePhoneKey));
 
+        PadSlot? toDispose = null;
+        lock (_slotsLock)
+        {
+            if (_slots.TryGetValue(playerSlot, out var existing))
+            {
+                if (string.Equals(existing.PhoneKey, stablePhoneKey, StringComparison.Ordinal))
+                {
+                    lock (existing.Sync)
+                    {
+                        existing.State.Buttons = HMButton.None;
+                        existing.State.Hat = HMHat.None;
+                        foreach (var axis in existing.State.Axes!.Keys.ToArray())
+                            existing.State.Axes[axis] = IsStickAxis(existing, axis) ? 0.5f : 0f;
+                        existing.Controller.SubmitState(in existing.State);
+                    }
+                    return;
+                }
+                _slots.Remove(playerSlot);
+                toDispose = existing;
+            }
+        }
+        toDispose?.Dispose();
+
         lock (_slotsLock)
         {
             if (_slots.ContainsKey(playerSlot))
@@ -59,7 +82,7 @@ public sealed class HidMaestroPadHost : IDisposable
             var profile = _profile
                 ?? throw new InvalidOperationException("Call Initialize before connecting phones.");
             var controller = _context.CreateControllerAt(playerSlot, profile, $"controlon:{stablePhoneKey}");
-            var slot = new PadSlot(playerSlot, controller, profile);
+            var slot = new PadSlot(playerSlot, stablePhoneKey, controller, profile);
             controller.OutputReceived += slot.OutputHandler;
             controller.OutputDecoded += slot.DecodedHandler;
             slot.RumbleReceived = feedback => RaiseRumble(feedback);
@@ -218,9 +241,10 @@ public sealed class HidMaestroPadHost : IDisposable
 
     private sealed class PadSlot : IDisposable
     {
-        public PadSlot(int slot, HMController controller, HMProfile profile)
+        public PadSlot(int slot, string phoneKey, HMController controller, HMProfile profile)
         {
             Slot = slot;
+            PhoneKey = phoneKey;
             Controller = controller;
             Profile = profile;
             State.Axes = new Dictionary<HMAxis, float>();
@@ -250,6 +274,7 @@ public sealed class HidMaestroPadHost : IDisposable
         }
 
         public int Slot { get; }
+        public string PhoneKey { get; }
         public HMController Controller { get; }
         public HMProfile Profile { get; }
         public object Sync { get; } = new();
