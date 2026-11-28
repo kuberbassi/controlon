@@ -136,19 +136,8 @@
     }
     lastPairedCount = status.pairedCount || 0;
     lastConnectedCount = connected;
-    if (hostAddressChip) {
-    hostAddressChip.addEventListener('click', async () => {
-      if (!currentHostEndpoint) return;
-      try {
-        await navigator.clipboard.writeText(currentHostEndpoint);
-        notify(`Copied PC address: ${currentHostEndpoint}`);
-      } catch {
-        notify(`PC address: ${currentHostEndpoint}`);
-      }
-    });
-  }
 
-  if (enableDriverBtn) {
+    if (enableDriverBtn) {
       enableDriverBtn.hidden = Boolean(status.elevated);
     }
     if (hostAddressChip && status.address && status.port) {
@@ -166,9 +155,19 @@
     const renderKey = JSON.stringify({
       d: status.driver,
       a: status.address,
-      c: controllers.map(c => [c.slot, c.phoneId, c.name, c.connected, c.rumblePackets, Math.round(rateFor(c) * 10)]),
+      c: controllers.map(c => [c.slot, c.phoneId, c.name, c.connected]),
     });
-    if (renderKey === lastRenderKey) return;
+    if (renderKey === lastRenderKey) {
+      for (const c of controllers) {
+        const rateEl = document.querySelector(`[data-rate-slot="${c.slot}"]`);
+        if (rateEl && c.connected) rateEl.innerHTML = `${rateFor(c).toFixed(1)} <small>frames/s</small>`;
+        const diagRateEl = document.querySelector(`[data-diag-rate-slot="${c.slot}"]`);
+        if (diagRateEl && c.connected) diagRateEl.textContent = `${rateFor(c).toFixed(1)} frames/s`;
+        const rumbleEl = document.querySelector(`[data-rumble-slot="${c.slot}"]`);
+        if (rumbleEl && c.connected) rumbleEl.textContent = `${c.rumblePackets} packets`;
+      }
+      return;
+    }
     lastRenderKey = renderKey;
 
     document.getElementById('controller-grid').innerHTML = controllers.map(c => {
@@ -178,12 +177,12 @@
       const actions = c.phoneId
         ? `<div class="controller-actions">${active ? `<button class="mini-btn" type="button" data-action="rumble" data-slot="${c.slot}">Test vibration</button><button class="mini-btn" type="button" data-action="disconnect" data-slot="${c.slot}">Disconnect</button>` : ''}<button class="mini-btn danger" type="button" data-action="forget" data-slot="${c.slot}">Forget phone</button></div>`
         : '';
-      return `<article class="card controller-card"><div class="device-head"><div class="device-id"><div class="device-icon ${c.slot % 2 ? 'purple' : ''}">${icon}</div><div><div class="device-name">${escapeHtml(name)}</div><div class="device-kind">${c.phoneId ? 'Android phone' : 'No phone paired'}</div></div></div><span class="player-name">PLAYER ${c.slot + 1}</span></div><div class="device-health"><span class="connected"><i class="connected-dot" style="${active ? '' : 'background:#aab5ae;box-shadow:none'}"></i>${active ? 'Connected' : c.phoneId ? 'Paired · offline' : 'Available'}</span><span class="latency">${active ? 'Live' : '—'}</span></div><div class="metrics"><div class="metric"><div class="metric-label">Accepted input</div><div class="metric-value">${active ? `${frameRate} <small>frames/s</small>` : '—'}</div></div><div class="metric"><div class="metric-label">Virtual gamepad</div><div class="metric-value">${active ? `XInput <small>slot ${c.slot + 1}</small>` : '—'}</div></div></div>${actions}</article>`;
+      return `<article class="card controller-card"><div class="device-head"><div class="device-id"><div class="device-icon ${c.slot % 2 ? 'purple' : ''}">${icon}</div><div><div class="device-name">${escapeHtml(name)}</div><div class="device-kind">${c.phoneId ? 'Android phone' : 'No phone paired'}</div></div></div><span class="player-name">PLAYER ${c.slot + 1}</span></div><div class="device-health"><span class="connected"><i class="connected-dot" style="${active ? '' : 'background:#aab5ae;box-shadow:none'}"></i>${active ? 'Connected' : c.phoneId ? 'Paired · offline' : 'Available'}</span><span class="latency">${active ? 'Live' : '—'}</span></div><div class="metrics"><div class="metric"><div class="metric-label">Accepted input</div><div class="metric-value" data-rate-slot="${c.slot}">${active ? `${frameRate} <small>frames/s</small>` : '—'}</div></div><div class="metric"><div class="metric-label">Virtual gamepad</div><div class="metric-value">${active ? `XInput <small>slot ${c.slot + 1}</small>` : '—'}</div></div></div>${actions}</article>`;
     }).join('');
 
     const paired = controllers.filter(c => c.phoneId);
     document.getElementById('route-rows').innerHTML = paired.length ? paired.map(c => `<div class="route-row"><div class="route-node"><div class="route-label">PHONE · PLAYER ${c.slot + 1}</div><div class="route-name">${escapeHtml(c.name || 'Paired phone')}</div></div>${arrow}<div class="route-node pad"><div class="route-label">VIRTUAL PAD</div><div class="route-name">${c.connected ? `XInput · ${c.slot + 1}` : 'Disconnected'}</div></div>${arrow}<div class="route-node"><div class="route-label">GAME INPUT</div><div class="route-name">${c.connected ? 'Available to games' : 'Waiting for phone'}</div></div></div>`).join('') : '<div class="route-row"><div class="route-node"><div class="route-label">PAIR A PHONE</div><div class="route-name">Tap Pair phone above to scan a one-time QR code</div></div></div>';
-    document.getElementById('diagnostic-rows').innerHTML = paired.map(c => `<div class="diagnostic-row"><div class="diag-device"><i class="diag-dot" style="${c.connected ? '' : 'background:#aab5ae'}"></i>${escapeHtml(c.name || `Player ${c.slot + 1}`)} · Player ${c.slot + 1}</div><div class="diag-metric"><span>Accepted input</span><strong>${c.connected ? `${rateFor(c).toFixed(1)} frames/s` : 'No input'}</strong></div><div class="diag-metric"><span>Virtual XInput</span><strong>${c.connected ? `Controller ${c.slot + 1}` : 'Offline'}</strong></div><div class="diag-metric"><span>Game vibration</span><strong>${c.connected ? `${c.rumblePackets} packets` : 'No route'}</strong></div></div>`).join('') || '<div class="diagnostic-row"><div class="diag-device">No paired phones</div><div class="diag-metric"><span>Host</span><strong>Listening</strong></div><div class="diag-metric"><span>Input</span><strong>—</strong></div><div class="diag-metric"><span>Vibration</span><strong>—</strong></div></div>';
+    document.getElementById('diagnostic-rows').innerHTML = paired.map(c => `<div class="diagnostic-row"><div class="diag-device"><i class="diag-dot" style="${c.connected ? '' : 'background:#aab5ae'}"></i>${escapeHtml(c.name || `Player ${c.slot + 1}`)} · Player ${c.slot + 1}</div><div class="diag-metric"><span>Accepted input</span><strong data-diag-rate-slot="${c.slot}">${c.connected ? `${rateFor(c).toFixed(1)} frames/s` : 'No input'}</strong></div><div class="diag-metric"><span>Virtual XInput</span><strong>${c.connected ? `Controller ${c.slot + 1}` : 'Offline'}</strong></div><div class="diag-metric"><span>Game vibration</span><strong data-rumble-slot="${c.slot}">${c.connected ? `${c.rumblePackets} packets` : 'No route'}</strong></div></div>`).join('') || '<div class="diagnostic-row"><div class="diag-device">No paired phones</div><div class="diag-metric"><span>Host</span><strong>Listening</strong></div><div class="diag-metric"><span>Input</span><strong>—</strong></div><div class="diag-metric"><span>Vibration</span><strong>—</strong></div></div>';
   }
 
   document.getElementById('controller-grid').addEventListener('click', async event => {
@@ -262,7 +261,7 @@
 
   function scheduleRefresh() {
     if (pollTimer) clearInterval(pollTimer);
-    const interval = (document.hidden || (settingsState.reduceActivityWhenIdle && lastConnectedCount === 0)) ? 1400 : 450;
+    const interval = (document.hidden || (settingsState.reduceActivityWhenIdle && lastConnectedCount === 0)) ? 2500 : 1000;
     pollTimer = setInterval(refresh, interval);
   }
   document.addEventListener('visibilitychange', scheduleRefresh);

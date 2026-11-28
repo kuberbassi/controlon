@@ -28,6 +28,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -474,9 +475,14 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         layout.addView(gyroSensSeek)
         layout.addView(editBtn)
 
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(layout)
+        }
+
         val dlg = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Gamepad Settings")
-            .setView(layout)
+            .setView(scroll)
             .setPositiveButton("Save") { _, _ ->
                 rumbleEnabled = rumbleCb.isChecked
                 touchHapticsEnabled = touchCb.isChecked
