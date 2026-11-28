@@ -15,8 +15,16 @@ Android ARM64 also needs the Android NDK and Rust target:
 rustup target add aarch64-linux-android
 ```
 
-Set Cargo's Android linker and `CC`/`AR` to the matching NDK LLVM tools before
-building the core for `aarch64-linux-android`.
+The Android app also needs JDK 21, Gradle, and the Android SDK. Build the APK
+and Rust JNI library together with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/android-build.ps1 -Variant Debug
+```
+
+For a signed release APK, set up `android/keystore.properties` and run with
+`-Variant Release`. Keep the keystore safe; updates must use the same signing
+key as the installed APK.
 
 ## Windows adapter
 
@@ -26,5 +34,6 @@ virtual gamepad needs Visual Studio C++ tools, Windows SDK, and WDK native
 payloads. Follow the build scripts and instructions in
 [`../third_party/HIDMaestro`](../third_party/HIDMaestro).
 
-The adapter has not been built in this workspace yet. The Android UI and
-Windows companion app are also not built yet.
+The adapter and NativeAOT bridge build locally. The Tauri shell and Android APK
+also build locally. The network host, pairing UI, and live input route are not
+connected yet, so these are preview builds rather than playable releases.

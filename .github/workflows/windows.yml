@@ -1,0 +1,51 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src-tauri/**
+      - design/**
+      - controlon-core/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/windows.yml
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install NSIS
+        run: choco install nsis --no-progress -y
+
+      - name: Install packages
+        run: npm.cmd ci
+
+      - name: Build installer
+        run: npx.cmd tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Save installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: controlon-windows-preview
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

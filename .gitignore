@@ -6,3 +6,10 @@
 **/.gradle/
 *.user
 *.suo
+.tools/
+artifacts/
+node_modules/
+src-tauri/.tauri/
+android/keystore.properties
+android/*.jks
+android/app/src/main/jniLibs/

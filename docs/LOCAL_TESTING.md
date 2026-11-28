@@ -1,33 +1,23 @@
-# Test before release
+# Test locally
 
-The repo does not have installable apps yet. Use this checklist once both apps
-and the live connection are ready.
+The current APK and Windows installer are preview builds. Use them to check
+that each app installs and opens. Phone pairing, PC input, XInput routing, and
+game vibration are not connected yet, so don't test them in a game.
 
-## Two-phone play
+The Android APK is built at
+`android/app/build/outputs/apk/release/app-release.apk`. The Windows installer
+is built at `src-tauri/target/release/bundle/nsis/`.
 
-- Connect two different phones and check that they get different player slots.
-- Press every button, trigger, and stick on each phone; confirm only its own
-  virtual pad changes.
-- Start the game before connecting the phones, then connect them in either
-  order. Player assignments should stay the same.
-- Disconnect one phone while holding a button. Its pad must release; the other
-  pad must keep working.
-- Reconnect both phones in reverse order and confirm each slot is restored.
-- Trigger vibration for each player separately. Only the matching phone should
-  vibrate.
+## Before a gameplay test
+
+- Pair two different phones and confirm their player slots remain separate.
+- Press each phone's buttons, triggers, and sticks; only its assigned gamepad
+  should move.
+- Disconnect a phone while holding a button; its virtual pad must return to
+  neutral while the other stays connected.
+- Reconnect both phones in reverse order and check their player slots.
+- Trigger each player's vibration and confirm it returns to the matching phone.
 - Repeat in one Steam game and one retro emulator.
+- Check tray startup, idle CPU use, latency, installation, update, and uninstall.
 
-## Desktop behavior
-
-- Start Windows with auto-start on and off; check both tray and window modes.
-- Close the window and confirm the tray behavior matches Settings.
-- Check idle CPU and memory, then measure input latency during play.
-- Install, update, restart, and uninstall the app. Try portable mode from a
-  writable folder and a read-only folder.
-- Interrupt an update and confirm the previous working version still starts.
-
-## Release rule
-
-Do not publish an installer or tag a release until the owner has installed it
-and completed the local play checks. The current GitHub Actions workflows run
-core checks and publish the website only; they do not create releases.
+Do not publish a release until the owner has completed the gameplay checks.
