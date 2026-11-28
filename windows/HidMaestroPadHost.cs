@@ -137,22 +137,22 @@ public sealed class HidMaestroPadHost : IDisposable
         var sticks = slot.Profile.Sticks;
         if (sticks.Count > 0)
         {
-            axes[sticks[0].XAxis] = ToSignedAxis(frame.LeftX);
+            axes[sticks[0].XAxis] = ToSignedAxis(frame.LeftX, invert: false);
             if (sticks[0].YAxis != HMAxis.None)
-                axes[sticks[0].YAxis] = ToSignedAxis(frame.LeftY);
+                axes[sticks[0].YAxis] = ToSignedAxis(frame.LeftY, invert: true);
         }
         if (sticks.Count > 1)
         {
-            axes[sticks[1].XAxis] = ToSignedAxis(frame.RightX);
+            axes[sticks[1].XAxis] = ToSignedAxis(frame.RightX, invert: false);
             if (sticks[1].YAxis != HMAxis.None)
-                axes[sticks[1].YAxis] = ToSignedAxis(frame.RightY);
+                axes[sticks[1].YAxis] = ToSignedAxis(frame.RightY, invert: true);
         }
         if (sticks.Count == 0)
         {
-            axes[HMAxis.X] = ToSignedAxis(frame.LeftX);
-            axes[HMAxis.Y] = ToSignedAxis(frame.LeftY);
-            axes[HMAxis.Rx] = ToSignedAxis(frame.RightX);
-            axes[HMAxis.Ry] = ToSignedAxis(frame.RightY);
+            axes[HMAxis.X] = ToSignedAxis(frame.LeftX, invert: false);
+            axes[HMAxis.Y] = ToSignedAxis(frame.LeftY, invert: true);
+            axes[HMAxis.Rx] = ToSignedAxis(frame.RightX, invert: false);
+            axes[HMAxis.Ry] = ToSignedAxis(frame.RightY, invert: true);
         }
 
         var triggers = slot.Profile.Triggers;
@@ -176,7 +176,17 @@ public sealed class HidMaestroPadHost : IDisposable
     private static bool IsStickAxis(PadSlot slot, HMAxis axis) =>
         slot.Profile.Sticks.Any(stick => stick.XAxis == axis || stick.YAxis == axis);
 
-    private static float ToSignedAxis(short value) => (value - (float)short.MinValue) / ushort.MaxValue;
+    // HIDMaestro follows HID axis convention (0.0 = top/left, 0.5 = center, 1.0 = bottom/right)
+    // and inverts Y internally for XInput (where +32767 is up).
+    private static float ToSignedAxis(short value, bool invert)
+    {
+        if (value == 0)
+            return 0.5f;
+        var scaled = Math.Clamp(value / 32767.0f, -1f, 1f);
+        var centered = invert ? (0.5f - 0.5f * scaled) : (0.5f + 0.5f * scaled);
+        return Math.Clamp(centered, 0f, 1f);
+    }
+
     private static float ToTrigger(ushort value) => value / (float)ushort.MaxValue;
 
     private static HMHat ToHat(uint buttons)

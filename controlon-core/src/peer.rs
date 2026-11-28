@@ -78,6 +78,7 @@ impl HostPeer {
 
     /// Accept a phone with the same handshake while reporting whether this
     /// socket completed the one-time first pairing.
+    #[allow(clippy::too_many_arguments)]
     pub fn accept_with_pairing(
         router: &mut ControllerRouter,
         phone: PhoneId,

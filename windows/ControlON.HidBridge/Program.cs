@@ -1,3 +1,8 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ControlON.Windows;
@@ -5,7 +10,80 @@ using ControlON.Windows;
 internal static class Program
 {
     private static readonly object OutputLock = new();
-    private static int Main()
+    private static TextWriter _output = Console.Out;
+
+    private static int Main(string[] args)
+    {
+        TcpClient? tcp = null;
+        TextReader input = Console.In;
+        try
+        {
+            var bridgePort = GetArg(args, "--bridge-port");
+            var bridgeToken = GetArg(args, "--bridge-token");
+            if (!string.IsNullOrWhiteSpace(bridgePort) && int.TryParse(bridgePort, out var port))
+            {
+                tcp = new TcpClient { NoDelay = true };
+                tcp.Connect(IPAddress.Loopback, port);
+                var stream = tcp.GetStream();
+                input = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
+                _output = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+                if (!string.IsNullOrEmpty(bridgeToken))
+                {
+                    lock (OutputLock)
+                    {
+                        _output.WriteLine(bridgeToken);
+                        _output.Flush();
+                    }
+                }
+            }
+
+            RunLoop(input);
+            return 0;
+        }
+        catch (Exception error)
+        {
+            try { Write(new BridgeResponse("error", Message: error.Message)); } catch { }
+            return 1;
+        }
+        finally
+        {
+            tcp?.Dispose();
+        }
+    }
+
+    private static string? GetArg(string[] args, string flag)
+    {
+        for (var i = 0; i + 1 < args.Length; i++)
+        {
+            if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+                return args[i + 1];
+        }
+        return null;
+    }
+
+    private static bool IsElevated()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+
+    private static void EnsureFirewallRule(string? programPath)
+    {
+        if (string.IsNullOrWhiteSpace(programPath) || !File.Exists(programPath))
+            return;
+        using var process = Process.Start(new ProcessStartInfo
+        {
+            FileName = "netsh.exe",
+            Arguments = $"advfirewall firewall delete rule name=\"ControlON Host\" & netsh.exe advfirewall firewall add rule name=\"ControlON Host\" dir=in action=allow program=\"{programPath}\" enable=yes profile=any",
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        });
+        process?.WaitForExit(4000);
+    }
+
+    private static void RunLoop(TextReader input)
     {
         using var host = new HidMaestroPadHost();
         var initialized = false;
@@ -13,11 +91,9 @@ internal static class Program
             "rumble", Slot: feedback.PlayerSlot,
             Low: feedback.LowFrequency, High: feedback.HighFrequency));
 
-        // Keep the companion idle at sign-in. HIDMaestro loads and installs
-        // only when the first phone actually connects.
-        Write(new BridgeResponse("ready"));
+        Write(new BridgeResponse("ready", Elevated: IsElevated()));
 
-        while (Console.ReadLine() is { } line)
+        while (input.ReadLine() is { } line)
         {
             try
             {
@@ -26,17 +102,28 @@ internal static class Program
                 var type = root.GetProperty("type").GetString();
                 switch (type)
                 {
+                    case "init":
+                        if (!initialized)
+                        {
+                            host.Initialize();
+                            initialized = true;
+                            Write(new BridgeResponse("initialized", Elevated: IsElevated()));
+                        }
+                        if (root.TryGetProperty("program", out var prog) && prog.ValueKind == JsonValueKind.String)
+                            EnsureFirewallRule(prog.GetString());
+                        break;
                     case "connect":
                         if (!initialized)
                         {
                             host.Initialize();
                             initialized = true;
-                            Write(new BridgeResponse("initialized"));
+                            Write(new BridgeResponse("initialized", Elevated: IsElevated()));
                         }
+                        var connectSlot = root.GetProperty("slot").GetInt32();
                         host.ConnectPlayer(
-                            root.GetProperty("slot").GetInt32(),
+                            connectSlot,
                             root.GetProperty("phoneId").GetString() ?? throw new InvalidDataException("Phone ID is required."));
-                        Write(new BridgeResponse("connected", Slot: root.GetProperty("slot").GetInt32()));
+                        Write(new BridgeResponse("connected", Slot: connectSlot));
                         break;
                     case "input":
                         host.Submit(root.GetProperty("slot").GetInt32(), new GamepadFrame(
@@ -49,11 +136,12 @@ internal static class Program
                             root.GetProperty("rightTrigger").GetUInt16()));
                         break;
                     case "disconnect":
-                        host.DisconnectPlayer(root.GetProperty("slot").GetInt32());
-                        Write(new BridgeResponse("disconnected", Slot: root.GetProperty("slot").GetInt32()));
+                        var disconnectSlot = root.GetProperty("slot").GetInt32();
+                        host.DisconnectPlayer(disconnectSlot);
+                        Write(new BridgeResponse("disconnected", Slot: disconnectSlot));
                         break;
                     case "quit":
-                        return 0;
+                        return;
                     default:
                         throw new InvalidDataException("Unknown bridge command.");
                 }
@@ -63,16 +151,14 @@ internal static class Program
                 Write(new BridgeResponse("error", Message: error.Message));
             }
         }
-
-        return 0;
     }
 
     private static void Write(BridgeResponse message)
     {
         lock (OutputLock)
         {
-            Console.WriteLine(JsonSerializer.Serialize(message, BridgeJsonContext.Default.BridgeResponse));
-            Console.Out.Flush();
+            _output.WriteLine(JsonSerializer.Serialize(message, BridgeJsonContext.Default.BridgeResponse));
+            _output.Flush();
         }
     }
 }
@@ -82,7 +168,8 @@ internal sealed record BridgeResponse(
     string? Message = null,
     int? Slot = null,
     ushort? Low = null,
-    ushort? High = null);
+    ushort? High = null,
+    bool? Elevated = null);
 
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Serialization, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(BridgeResponse))]

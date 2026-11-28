@@ -80,6 +80,9 @@
     .top-actions { display: flex; align-items: center; gap: 10px; }
     .host-state { min-height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); display: flex; align-items: center; gap: 9px; color: var(--subtle); font-size: 13px; font-weight: 620; }
     .host-light { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px var(--green-soft); }
+    .ip-chip { min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); display: inline-flex; align-items: center; gap: 7px; color: var(--subtle); cursor: pointer; font-size: 12px; font-weight: 640; font-variant-numeric: tabular-nums; }
+    .ip-chip:hover { background: var(--surface-muted); color: var(--text); }
+    .ip-chip svg { width: 14px; height: 14px; opacity: .75; }
     .theme-button { min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); display: flex; align-items: center; gap: 8px; color: var(--subtle); cursor: pointer; font-size: 12px; font-weight: 620; }
     .theme-button svg { width: 16px; height: 16px; }
     .intro { padding: 43px 0 26px; display: flex; justify-content: space-between; align-items: end; gap: 24px; }
@@ -180,7 +183,17 @@
     .pair-dialog::backdrop { background: rgb(9 18 13 / 50%); backdrop-filter: blur(3px); }
     .pair-dialog h2 { margin: 0 0 8px; font-size: 22px; }
     .pair-dialog p { margin: 0 0 14px; color: var(--muted); font-size: 14px; line-height: 1.55; }
-    .pair-code { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); font: 650 15px/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
+    .pair-code { display: grid; place-items: center; min-height: 224px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+    .pair-code svg { width: min(224px, 52vw); height: min(224px, 52vw); shape-rendering: crispEdges; }
+    .controller-actions { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px; }
+    .mini-btn { min-height: 32px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-raised); color: var(--text); cursor: pointer; font-size: 12px; font-weight: 620; }
+    .mini-btn:hover { background: var(--surface-muted); }
+    .mini-btn.danger { color: #b94a41; border-color: color-mix(in srgb, #b94a41 35%, var(--line)); }
+    html[data-theme="dark"] .mini-btn.danger { color: #f08a81; }
+    .driver-btn { min-height: 40px; padding: 0 13px; border: 1px solid var(--accent); border-radius: 11px; background: var(--accent-soft); color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 680; }
+    .driver-btn:hover { background: var(--accent); color: #fff; }
+    html[data-theme="dark"] .driver-btn:hover { color: #14251d; }
+    .pair-manual { margin-top: 10px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
     .pair-address { margin: 12px 0 18px; color: var(--muted); font-size: 13px; }
     .pair-actions { display: flex; justify-content: flex-end; gap: 9px; }
     .pair-actions button { min-height: 40px; padding: 0 15px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--text); cursor: pointer; font-weight: 650; }
@@ -240,15 +253,18 @@
       <div class="brand">
         <div class="brand-mark" aria-label="ControlON logo">
           <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-            <path d="M9.1 11.3h13.8a5.1 5.1 0 0 1 4.9 6.5l-.9 3.1a2.6 2.6 0 0 1-4.2 1.2l-2.5-2h-8.4l-2.5 2a2.6 2.6 0 0 1-4.2-1.2l-.9-3.1a5.1 5.1 0 0 1 4.9-6.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-            <path d="M10 14.5v5m-2.5-2.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            <circle cx="20.5" cy="16.2" r="1.25" fill="currentColor"/><circle cx="23.7" cy="18.6" r="1.25" fill="currentColor"/>
-            <path d="M16 5.3a5 5 0 0 1 4.8 3.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M11.6 8.3a6.8 6.8 0 0 1 8.8 0M13.7 5.6a10 10 0 0 1 4.6 0" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+            <path d="M9.1 12.2h13.8a4.9 4.9 0 0 1 4.9 6.2l-.8 3.2a2.5 2.5 0 0 1-4.1 1.2l-2.6-2.1h-8.6l-2.6 2.1a2.5 2.5 0 0 1-4.1-1.2l-.8-3.2a4.9 4.9 0 0 1 4.9-6.2Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+            <path d="M10.2 15.2v4.6m-2.3-2.3h4.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+            <circle cx="21.5" cy="15.8" r="1.2" fill="currentColor"/><circle cx="21.5" cy="19.2" r="1.2" fill="currentColor"/>
+            <circle cx="19.6" cy="17.5" r="1.2" fill="currentColor"/><circle cx="23.4" cy="17.5" r="1.2" fill="currentColor"/>
           </svg>
         </div>
         <div><div class="brand-name">ControlON</div><div class="brand-subtitle">Windows companion</div></div>
       </div>
       <div class="top-actions">
+        <button class="driver-btn" id="enable-driver" type="button" hidden>Enable driver</button>
+        <button class="ip-chip" id="host-address-chip" type="button" title="Copy PC address" hidden><span id="host-address-text">—</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.7"/></svg></button>
         <div class="host-state"><span class="host-light" id="host-light"></span><span id="host-label">Starting host</span></div>
         <button class="theme-button" id="theme-toggle" type="button" aria-label="Switch to dark mode">
           <svg id="theme-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
@@ -299,20 +315,21 @@
         <div class="intro"><div><p class="intro-kicker">Desktop companion</p><h1 id="settings-title">Quiet when idle.<br>Ready when needed.</h1><p class="intro-copy">Choose how ControlON starts, stays available, and behaves between games.</p></div></div>
         <div class="settings-grid">
           <section class="card settings-card"><h2>Windows startup</h2><p class="settings-desc">Keep the companion ready without leaving its window open.</p>
-            <div class="setting-row"><div><div class="setting-name">Start with Windows</div><div class="setting-help">Launch at sign-in for this Windows account.</div></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Start with Windows"></button></div>
-            <div class="setting-row"><div><div class="setting-name">Start in tray</div><div class="setting-help">Open quietly in the notification area.</div></div><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Start in tray"></button></div>
-            <div class="setting-row"><div><div class="setting-name">Close to tray</div><div class="setting-help">Keep paired controllers available when the window closes.</div></div><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Close to tray"></button></div>
+            <div class="setting-row"><div><div class="setting-name">Start with Windows</div><div class="setting-help">Launch at sign-in for this Windows account.</div></div><button class="switch" type="button" role="switch" data-setting="startWithWindows" aria-checked="false" aria-label="Start with Windows"></button></div>
+            <div class="setting-row"><div><div class="setting-name">Start in tray</div><div class="setting-help">Open quietly in the notification area.</div></div><button class="switch" type="button" role="switch" data-setting="startInTray" aria-checked="true" aria-label="Start in tray"></button></div>
+            <div class="setting-row"><div><div class="setting-name">Close to tray</div><div class="setting-help">Keep paired controllers available when the window closes.</div></div><button class="switch" type="button" role="switch" data-setting="closeToTray" aria-checked="true" aria-label="Close to tray"></button></div>
           </section>
           <section class="card settings-card"><h2>Performance and storage</h2><p class="settings-desc">Prefer low background activity and a portable setup.</p>
-            <div class="setting-row"><div><div class="setting-name">Reduce activity while idle</div><div class="setting-help">Pause decorative updates when no controller input changes.</div></div><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Reduce activity while idle"></button></div>
-            <div class="setting-row"><div><div class="setting-name">Portable settings</div><div class="setting-help">Keep preferences beside the companion instead of AppData.</div></div><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Portable settings"></button></div>
+            <div class="setting-row"><div><div class="setting-name">Reduce activity while idle</div><div class="setting-help">Pause decorative updates when no controller input changes.</div></div><button class="switch" type="button" role="switch" data-setting="reduceActivityWhenIdle" aria-checked="true" aria-label="Reduce activity while idle"></button></div>
+            <div class="setting-row"><div><div class="setting-name">Portable settings</div><div class="setting-help">Keep preferences beside the companion instead of AppData.</div></div><button class="switch" type="button" role="switch" data-setting="portableSettings" aria-checked="false" aria-label="Portable settings"></button></div>
             <div class="setting-row"><div><div class="setting-name">Theme</div><div class="setting-help">Use a comfortable appearance.</div></div><select class="select-control" id="theme-select" aria-label="Color theme"><option value="system">System default</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
           </section>
           <section class="card settings-card update-card"><h2>Automatic updates</h2><p class="settings-desc">Get the companion and matching Rust core from one trusted release.</p>
             <div class="update-source"><span class="github-mark"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.08c-3.1.68-3.76-1.32-3.76-1.32-.5-1.29-1.24-1.63-1.24-1.63-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15 1 1.71 2.62 1.22 3.26.93.1-.72.39-1.22.71-1.5-2.48-.28-5.09-1.24-5.09-5.52 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.06 1.15a10.65 10.65 0 0 1 5.57 0c2.12-1.45 3.05-1.15 3.05-1.15.61 1.54.23 2.68.12 2.96.71.78 1.14 1.78 1.14 3 0 4.29-2.61 5.23-5.1 5.5.4.35.76 1.02.76 2.07v3.08c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z"/></svg></span><a href="https://github.com/kuberbassi/controlon/releases" target="_blank" rel="noopener noreferrer">GitHub Releases · ControlON</a></div>
-            <div class="setting-row"><div><div class="setting-name">Check automatically</div><div class="setting-help">Check when ControlON starts, then occasionally.</div></div><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Check for updates automatically"></button></div>
-            <div class="setting-row"><div><div class="setting-name">Install on restart</div><div class="setting-help">Verified updates install automatically the next time ControlON starts.</div></div><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Install updates on restart"></button></div>
+            <div class="setting-row"><div><div class="setting-name">Check automatically</div><div class="setting-help">Check when ControlON starts, then occasionally.</div></div><button class="switch" type="button" role="switch" data-setting="autoCheckUpdates" aria-checked="true" aria-label="Check for updates automatically"></button></div>
+            <div class="setting-row"><div><div class="setting-name">Install on restart</div><div class="setting-help">Verified updates install automatically the next time ControlON starts.</div></div><button class="switch" type="button" role="switch" data-setting="installUpdatesOnRestart" aria-checked="true" aria-label="Install updates on restart"></button></div>
             <div class="setting-row"><div><div class="setting-name">Rust controller core</div><div class="setting-help">Included in every companion update and always kept on the matching version.</div></div><span class="setting-value">Included</span></div>
+            <div class="setting-row"><div><div class="setting-name">Companion version</div><div class="setting-help">Encrypted CON1 protocol with XInput virtual controller bridge.</div></div><span class="setting-value" id="app-version">v0.1.0</span></div>
             <div class="update-controls"><div class="setting-help">ControlON checks GitHub Releases and verifies the app and core before installing.</div><button class="update-check" id="update-check" type="button">Check now</button></div>
           </section>
         </div>
@@ -333,8 +350,9 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <dialog class="pair-dialog" id="pair-dialog" aria-labelledby="pair-dialog-title">
     <h2 id="pair-dialog-title">Pair this phone</h2>
-    <p>On the phone, enter the PC address and this one-time code. Keep both devices on the same Wi-Fi network.</p>
+    <p>Open ControlON on your phone and scan this code. Keep both devices on the same Wi-Fi network.</p>
     <div class="pair-code" id="pair-code"></div>
+    <div class="pair-manual" id="pair-manual"></div>
     <div class="pair-address" id="pair-address"></div>
     <div class="pair-actions"><button type="button" id="close-pairing">Close</button><button type="button" class="copy-code" id="copy-code">Copy code</button></div>
   </dialog>

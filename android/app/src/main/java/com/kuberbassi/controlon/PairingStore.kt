@@ -23,14 +23,20 @@ class PairingStore(context: Context) {
         return id
     }
 
+    fun phoneIdHex(): String = phoneId().joinToString("") { "%02x".format(it) }
+
     @Synchronized fun deviceSecret(): ByteArray? {
         val sealed = prefs.getString("device_secret", null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
         if (sealed.size < 13) return null
-        val iv = sealed.copyOfRange(0, 12)
-        val ciphertext = sealed.copyOfRange(12, sealed.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        return cipher.doFinal(ciphertext)
+        return try {
+            val iv = sealed.copyOfRange(0, 12)
+            val ciphertext = sealed.copyOfRange(12, sealed.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+            cipher.doFinal(ciphertext)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     @Synchronized fun saveDeviceSecret(secret: ByteArray) {
@@ -38,6 +44,23 @@ class PairingStore(context: Context) {
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.iv + cipher.doFinal(secret)
         prefs.edit().putString("device_secret", Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+    }
+
+    @Synchronized fun clearDeviceSecret() {
+        prefs.edit().remove("device_secret").apply()
+    }
+
+    fun lastHost(): String = prefs.getString("last_host", "") ?: ""
+
+    fun saveLastHost(host: String) {
+        prefs.edit().putString("last_host", host.trim()).apply()
+    }
+
+    /** -1 = Auto, 0..3 = Player 1..4 */
+    fun preferredSlot(): Int = prefs.getInt("preferred_slot", -1)
+
+    fun savePreferredSlot(slot: Int) {
+        prefs.edit().putInt("preferred_slot", slot.coerceIn(-1, 3)).apply()
     }
 
     private fun key(): SecretKey {
