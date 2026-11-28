@@ -1,0 +1,41 @@
+name: Keep the core working
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Rust on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          components: rustfmt, clippy
+
+      - name: Check the format
+        run: cargo fmt --manifest-path controlon-core/Cargo.toml -- --check
+
+      - name: Check the code
+        run: cargo clippy --manifest-path controlon-core/Cargo.toml --locked --all-targets -- -D warnings
+
+      - name: Run the tests
+        run: cargo test --manifest-path controlon-core/Cargo.toml --locked
+
+      - name: Build the core
+        run: cargo build --manifest-path controlon-core/Cargo.toml --locked --release

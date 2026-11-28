@@ -21,3 +21,7 @@ stage updates beside the executable and explain when that folder cannot be
 written. The user can turn automatic checks and installs off.
 
 The repository exists, but has no release workflow or updater yet.
+
+The release workflow must stay manual. Do not publish an installer or GitHub
+Release until the owner has installed it locally and finished
+[`LOCAL_TESTING.md`](LOCAL_TESTING.md).

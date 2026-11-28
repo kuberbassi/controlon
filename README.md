@@ -16,6 +16,8 @@ and retro emulators.
 **Early development.** The Rust core is built. The Android app, Windows runtime,
 pairing flow, and network transport are still in progress.
 
+[Project website](https://kuberbassi.github.io/controlon/) · [Local test plan](docs/LOCAL_TESTING.md)
+
 | Part | Status |
 |---|---|
 | Rust input, pairing, and session core | Built and tested |
@@ -53,6 +55,7 @@ For Android ARM64, install the Android NDK and Rust target first. See
 - [Network protocol](PROTOCOL.md)
 - [Security](docs/SECURITY.md)
 - [Automatic updates](docs/UPDATES.md)
+- [Test before release](docs/LOCAL_TESTING.md)
 - [Build setup](docs/BUILDING.md)
 - [Third-party code](docs/THIRD_PARTY.md)
 - [License](LICENSE)
