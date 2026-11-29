@@ -429,7 +429,7 @@ impl BridgeClient {
     }
 
     fn initialize_and_firewall(&self) -> Result<(), String> {
-        self.ensure_started(true)?;
+        self.ensure_started(false)?;
         {
             let mut state = self.state.0.lock().unwrap();
             state.error = None;
@@ -456,7 +456,7 @@ impl BridgeClient {
     }
 
     fn connect_player(&self, slot: usize, phone_id: &str) -> Result<(), String> {
-        self.ensure_started(true)?;
+        self.ensure_started(false)?;
         {
             let mut state = self.state.0.lock().unwrap();
             state.error = None;
@@ -480,13 +480,21 @@ impl BridgeClient {
     }
 
     fn submit(&self, slot: usize, gamepad: GamepadState) {
-        if self.state.0.lock().unwrap().connected.contains(&slot) {
-            let _ = self.send(json!({
+        let is_connected = self.state.0.lock().unwrap().connected.contains(&slot);
+        if is_connected {
+            if let Err(err) = self.send(json!({
                 "type":"input", "slot":slot, "buttons":gamepad.buttons,
                 "leftX":gamepad.left_x, "leftY":gamepad.left_y,
                 "rightX":gamepad.right_x, "rightY":gamepad.right_y,
                 "leftTrigger":gamepad.left_trigger, "rightTrigger":gamepad.right_trigger
-            }));
+            })) {
+                if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+                    let path = PathBuf::from(dir).join("ControlON").join("host_debug.log");
+                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                        let _ = writeln!(f, "submit send err: {err}");
+                    }
+                }
+            }
         }
     }
 
