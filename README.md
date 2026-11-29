@@ -2,6 +2,7 @@
   <img src="src-tauri/icons/controlon-logo.svg" alt="ControlON Logo" width="88" height="88" />
   <h1>ControlON</h1>
   <p><strong>Turn your Android phone into a native Xbox 360 controller for Windows over local Wi-Fi — encrypted, low-latency, with real-time game rumble.</strong></p>
+  <p><a href="https://controlon.kuberbassi.com/">Visit the ControlON website</a></p>
 </div>
 
 ---

@@ -2,7 +2,7 @@
 
 > Turn your Android phone into a native Xbox 360 controller for Windows over local Wi-Fi — encrypted, low-latency, with real-time game rumble.
 
-- Website: https://kuberbassi.github.io/controlon/
+- Website: https://controlon.kuberbassi.com/
 - GitHub: https://github.com/kuberbassi/controlon
 - Releases: https://github.com/kuberbassi/controlon/releases/latest
 - Author: Kuber Bassi (https://kuberbassi.com · me@kuberbassi.com)
