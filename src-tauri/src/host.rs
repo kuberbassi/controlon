@@ -24,7 +24,7 @@ use std::{
 
 const PORT: u16 = 39137;
 const PAIRING_LIFETIME: Duration = Duration::from_secs(120);
-const INPUT_TIMEOUT: Duration = Duration::from_millis(1200);
+const INPUT_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CONNECTION_ATTEMPTS: usize = 8;
 
 #[derive(Clone, Serialize)]
@@ -199,7 +199,7 @@ impl BridgeClient {
             command.creation_flags(0x08000000);
         }
         let mut child = command.spawn().map_err(|error| {
-            let msg = format!("HIDMaestro bridge could not start: {error}");
+            let msg = format!("Virtual gamepad bridge could not start: {error}");
             self.state.0.lock().unwrap().error = Some(msg.clone());
             msg
         })?;
@@ -214,79 +214,6 @@ impl BridgeClient {
         *self.writer.lock().unwrap() = Some(Box::new(stdin));
         *self.child.lock().unwrap() = Some(child);
         self.spawn_reader(stdout);
-        Ok(())
-    }
-
-    fn start_elevated_loopback(&self) -> Result<(), String> {
-        let listener = TcpListener::bind(("127.0.0.1", 0))
-            .map_err(|error| format!("Could not open local bridge socket: {error}"))?;
-        let port = listener
-            .local_addr()
-            .map_err(|error| error.to_string())?
-            .port();
-        listener
-            .set_nonblocking(true)
-            .map_err(|error| error.to_string())?;
-
-        let mut token_bytes = [0u8; 16];
-        getrandom::fill(&mut token_bytes).map_err(|error| error.to_string())?;
-        let token = encode_hex(&token_bytes);
-        let args = format!("--bridge-port {port} --bridge-token {token}");
-
-        {
-            let mut state = self.state.0.lock().unwrap();
-            state.ready = false;
-            state.error = None;
-            state.starting = true;
-        }
-
-        if let Err(error) = launch_elevated(&self.exe_path, &args) {
-            let mut state = self.state.0.lock().unwrap();
-            state.starting = false;
-            state.error = Some(error.clone());
-            return Err(error);
-        }
-
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= deadline {
-                        let msg = "Timed out waiting for elevated virtual-controller bridge.".to_owned();
-                        let mut state = self.state.0.lock().unwrap();
-                        state.starting = false;
-                        state.error = Some(msg.clone());
-                        return Err(msg);
-                    }
-                    thread::sleep(Duration::from_millis(25));
-                }
-                Err(error) => {
-                    let msg = format!("Local bridge connection failed: {error}");
-                    let mut state = self.state.0.lock().unwrap();
-                    state.starting = false;
-                    state.error = Some(msg.clone());
-                    return Err(msg);
-                }
-            }
-        };
-
-        let _ = stream.set_nonblocking(false);
-        let _ = stream.set_nodelay(true);
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-        let reader_stream = stream.try_clone().map_err(|error| error.to_string())?;
-        let mut reader = BufReader::new(reader_stream);
-        let mut auth_line = String::new();
-        reader
-            .read_line(&mut auth_line)
-            .map_err(|error| format!("Bridge handshake failed: {error}"))?;
-        if auth_line.trim() != token {
-            return Err("Bridge authentication token mismatch.".into());
-        }
-        let _ = stream.set_read_timeout(None);
-
-        *self.writer.lock().unwrap() = Some(Box::new(stream));
-        self.spawn_reader_buf(reader);
         Ok(())
     }
 
@@ -382,12 +309,12 @@ impl BridgeClient {
             );
         }
         if !state.connected.is_empty() {
-            return ("HIDMaestro active".into(), true, state.elevated);
+            return ("ViGEmBus active".into(), true, state.elevated);
         }
         if state.initialized {
-            ("HIDMaestro ready".into(), true, state.elevated)
+            ("ViGEmBus ready".into(), true, state.elevated)
         } else {
-            ("HID bridge ready · starts on connect".into(), true, state.elevated)
+            ("Virtual gamepad bridge ready · starts on connect".into(), true, state.elevated)
         }
     }
 
@@ -405,7 +332,7 @@ impl BridgeClient {
             Err(state
                 .error
                 .clone()
-                .unwrap_or_else(|| "HIDMaestro is not ready yet.".into()))
+                .unwrap_or_else(|| "Virtual gamepad driver is not ready yet.".into()))
         }
     }
 
@@ -476,19 +403,12 @@ impl BridgeClient {
     fn submit(&self, slot: usize, gamepad: GamepadState) {
         let is_connected = self.state.0.lock().unwrap().connected.contains(&slot);
         if is_connected {
-            if let Err(err) = self.send(json!({
+            let _ = self.send(json!({
                 "type":"input", "slot":slot, "buttons":gamepad.buttons,
                 "leftX":gamepad.left_x, "leftY":gamepad.left_y,
                 "rightX":gamepad.right_x, "rightY":gamepad.right_y,
                 "leftTrigger":gamepad.left_trigger, "rightTrigger":gamepad.right_trigger
-            })) {
-                if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
-                    let path = PathBuf::from(dir).join("ControlON").join("host_debug.log");
-                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-                        let _ = writeln!(f, "submit send err: {err}");
-                    }
-                }
-            }
+            }));
         }
     }
 
@@ -708,13 +628,6 @@ impl HostService {
                 .ok_or_else(|| format!("Player {} is not connected.", slot + 1))?;
             route.rumble.clone()
         };
-        // Log test_rumble for diagnostics
-        if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
-            let path = std::path::PathBuf::from(dir).join("ControlON").join("host_debug.log");
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-                let _ = writeln!(f, "test_rumble slot={slot} → sending");
-            }
-        }
         route_tx
             .send(Rumble {
                 low_frequency: 45_000,
@@ -1106,24 +1019,8 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
                     };
                     if let Some(packet) = packet {
                         let mut output = writer_stream.lock().unwrap();
-                        let result = write_frame(&mut *output, &packet);
-                        // Log rumble send result for diagnostics
-                        if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
-                            let path = std::path::PathBuf::from(dir).join("ControlON").join("host_debug.log");
-                            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-                                match &result {
-                                    Ok(_) => { let _ = writeln!(f, "rumble sent low={} high={} bytes={}", rumble.low_frequency, rumble.high_frequency, packet.len()); }
-                                    Err(e) => { let _ = writeln!(f, "rumble send err: {e}"); }
-                                }
-                            }
-                        }
-                        if result.is_err() {
+                        if write_frame(&mut *output, &packet).is_err() {
                             break;
-                        }
-                    } else if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
-                        let path = std::path::PathBuf::from(dir).join("ControlON").join("host_debug.log");
-                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-                            let _ = writeln!(f, "rumble route stale (send_rumble returned None) low={} high={}", rumble.low_frequency, rumble.high_frequency);
                         }
                     }
                 }
@@ -1396,35 +1293,6 @@ fn is_process_elevated() -> bool {
 #[cfg(not(windows))]
 fn is_process_elevated() -> bool {
     true
-}
-
-#[cfg(windows)]
-fn launch_elevated(exe: &Path, args: &str) -> Result<(), String> {
-    use std::{iter, os::windows::ffi::OsStrExt};
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_HIDE};
-
-    let verb: Vec<u16> = "runas".encode_utf16().chain(iter::once(0)).collect();
-    let file: Vec<u16> = exe.as_os_str().encode_wide().chain(iter::once(0)).collect();
-    let params: Vec<u16> = args.encode_utf16().chain(iter::once(0)).collect();
-    let result = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb.as_ptr(),
-            file.as_ptr(),
-            params.as_ptr(),
-            std::ptr::null(),
-            SW_HIDE,
-        )
-    };
-    if (result as isize) <= 32 {
-        return Err("Windows administrator permission was cancelled or denied.".into());
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn launch_elevated(_exe: &Path, _args: &str) -> Result<(), String> {
-    Err("Elevation is only supported on Windows.".into())
 }
 
 // Keep unused AtomicBool warning away when compiled cleanly

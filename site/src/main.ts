@@ -1,0 +1,60 @@
+interface ReleaseAsset {
+  name: string;
+  browser_download_url: string;
+  size: number;
+}
+
+interface GitHubRelease {
+  tag_name: string;
+  html_url: string;
+  assets: ReleaseAsset[];
+}
+
+const REPO = 'kuberbassi/controlon';
+const API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+const FALLBACK_URL = `https://github.com/${REPO}/releases/latest`;
+
+function formatBytes(bytes: number): string {
+  if (!bytes) return '';
+  const mb = bytes / (1024 * 1024);
+  return `${mb.toFixed(1)} MB`;
+}
+
+async function hydrateDownloads(): Promise<void> {
+  const winBtn = document.getElementById('dl-windows') as HTMLAnchorElement | null;
+  const apkBtn = document.getElementById('dl-android') as HTMLAnchorElement | null;
+  const winMeta = document.getElementById('dl-windows-meta');
+  const apkMeta = document.getElementById('dl-android-meta');
+  const versionBadge = document.getElementById('release-version');
+
+  try {
+    const res = await fetch(API_URL, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const release = (await res.json()) as GitHubRelease;
+
+    if (versionBadge && release.tag_name) {
+      versionBadge.textContent = release.tag_name;
+    }
+
+    const exe = release.assets.find((a) => a.name.endsWith('.exe'));
+    const apk = release.assets.find((a) => a.name.endsWith('.apk'));
+
+    if (winBtn && exe) {
+      winBtn.href = exe.browser_download_url;
+      if (winMeta) winMeta.textContent = `Windows 10/11 x64 · ${formatBytes(exe.size)}`;
+    }
+    if (apkBtn && apk) {
+      apkBtn.href = apk.browser_download_url;
+      if (apkMeta) apkMeta.textContent = `Android 8.0+ · ${formatBytes(apk.size)}`;
+    }
+  } catch {
+    if (winBtn) winBtn.href = FALLBACK_URL;
+    if (apkBtn) apkBtn.href = FALLBACK_URL;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  void hydrateDownloads();
+});

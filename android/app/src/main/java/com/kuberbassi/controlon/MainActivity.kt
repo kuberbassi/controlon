@@ -93,6 +93,65 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         if (!connected) {
             uiHandler.postDelayed({ if (!connected && !isFinishing) showConnectDialog() }, 250)
         }
+        checkForAppUpdate()
+    }
+
+    private fun checkForAppUpdate() {
+        Thread {
+            try {
+                val url = java.net.URL("https://api.github.com/repos/kuberbassi/controlon/releases/latest")
+                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                if (conn.responseCode != 200) return@Thread
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = org.json.JSONObject(body)
+                val latestTag = json.optString("tag_name", "").removePrefix("v").trim()
+                if (latestTag.isEmpty()) return@Thread
+                val currentVersion = packageManager.getPackageInfo(packageName, 0).versionName?.removePrefix("v")?.trim() ?: "0.0.0"
+                if (!isNewerVersion(latestTag, currentVersion)) return@Thread
+
+                var apkUrl = json.optString("html_url", "https://github.com/kuberbassi/controlon/releases/latest")
+                val assets = json.optJSONArray("assets")
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.getJSONObject(i)
+                        if (asset.optString("name", "").endsWith(".apk")) {
+                            apkUrl = asset.optString("browser_download_url", apkUrl)
+                            break
+                        }
+                    }
+                }
+                uiHandler.post {
+                    if (isFinishing) return@post
+                    connectDialog?.dismiss()
+                    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("Update Required (v$latestTag)")
+                        .setMessage("A newer version of ControlON is available. Please update to continue using the app.")
+                        .setCancelable(false)
+                        .setPositiveButton("Download Update") { _, _ ->
+                            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                            finish()
+                        }
+                        .show()
+                }
+            } catch (_: Exception) { }
+        }.start()
+    }
+
+    private fun isNewerVersion(latest: String, current: String): Boolean {
+        val l = latest.split('.').map { it.toIntOrNull() ?: 0 }
+        val c = current.split('.').map { it.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(l.size, c.size)
+        for (i in 0 until maxLen) {
+            val lv = l.getOrElse(i) { 0 }
+            val cv = c.getOrElse(i) { 0 }
+            if (lv != cv) return lv > cv
+        }
+        return false
     }
 
     private fun applyFullscreen() {
