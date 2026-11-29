@@ -1,0 +1,14 @@
+# ControlON
+
+> Turn your Android phone into a native Xbox 360 controller for Windows over local Wi-Fi — encrypted, low-latency, with real-time game rumble.
+
+- Website: https://kuberbassi.github.io/controlon/
+- GitHub: https://github.com/kuberbassi/controlon
+- Releases: https://github.com/kuberbassi/controlon/releases/latest
+- Author: Kuber Bassi (https://kuberbassi.com · me@kuberbassi.com)
+
+## Key Capabilities
+- Native Xbox 360 (XInput) virtual controller on Windows via WHQL-signed ViGEmBus
+- Encrypted CON1 binary protocol over TCP (AES-256-GCM) + UDP LAN discovery
+- Real-time dual-motor XInput rumble feedback streamed back to Android haptics
+- 90+ fps touch input, gyroscope aim/steering, floating sticks, up to 4 players

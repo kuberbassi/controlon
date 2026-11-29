@@ -1,0 +1,21 @@
+# ControlON — Full Technical & Author Reference
+
+## Overview
+ControlON turns an Android phone into a native Xbox 360 (XInput) controller for Windows over a local Wi-Fi network.
+
+## Architecture
+- **Android Client (`android/`)**: Kotlin app using a custom `ControllerPadView` Canvas, `SensorManager` gyroscope, `VibrationEffect` haptics, and JNI bindings to `controlon-core`.
+- **Core Protocol (`controlon-core/`)**: Rust crate implementing `CON1` binary framing, per-session AES-256-GCM encryption (`SessionCipher`), and `ControllerRouter` for up to 4 simultaneous player slots.
+- **Windows Host (`src-tauri/` + `windows/`)**: Tauri v2 + Rust desktop companion that manages pairing, UDP discovery (`CON1_DISCOVER`), TCP sessions, and a .NET 10 `Nefarius.ViGEm.Client` bridge (`ControlON.HidBridge.exe`) driving ViGEmBus.
+- **Auto-Updates**: Tauri updater on Windows and forced GitHub Releases check on Android.
+
+## Downloads
+- Latest Release: https://github.com/kuberbassi/controlon/releases/latest
+- Windows Installer: `ControlON-Windows-x64-setup.exe`
+- Android APK: `ControlON-Android.apk`
+
+## About the Author
+- **Name**: Kuber Bassi
+- **Website**: https://kuberbassi.com
+- **Email**: me@kuberbassi.com
+- **GitHub**: https://github.com/kuberbassi

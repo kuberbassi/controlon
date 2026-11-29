@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kuberbassi.github.io/controlon/sitemap.xml
