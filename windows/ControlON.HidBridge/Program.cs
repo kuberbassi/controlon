@@ -119,7 +119,7 @@ internal static class Program
 
     private static void RunLoop(TextReader input)
     {
-        using var host = new HidMaestroPadHost();
+        using var host = new ViGEmPadHost();
         var initialized = false;
         host.RumbleReceived += feedback => Write(new BridgeResponse(
             "rumble", Slot: feedback.PlayerSlot,
@@ -175,7 +175,7 @@ internal static class Program
                             root.GetProperty("rightTrigger").GetUInt16());
                         host.Submit(inSlot, frame);
                         var count = Interlocked.Increment(ref _inputCount);
-                        if (count <= 3 || (count % 500 == 0) || (count <= 20 && frame.Buttons != 0))
+                        if (count <= 5 || (count % 500 == 0) || (count <= 100 && frame.Buttons != 0))
                             Log($"Input #{count} slot={inSlot} btn=0x{frame.Buttons:X} lx={frame.LeftX} ly={frame.LeftY}");
                         break;
                     case "disconnect":

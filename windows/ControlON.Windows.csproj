@@ -11,7 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="HidMaestroPadHost.cs" />
-    <ProjectReference Include="..\third_party\HIDMaestro\sdk\HIDMaestro.Core\HIDMaestro.Core.csproj" />
+    <Compile Include="ViGEmPadHost.cs" />
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
   </ItemGroup>
 </Project>
