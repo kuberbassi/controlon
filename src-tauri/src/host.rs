@@ -159,7 +159,7 @@ impl BridgeClient {
         (client, events_rx)
     }
 
-    fn ensure_started(&self, prompt_uac: bool) -> Result<(), String> {
+    fn ensure_started(&self, _prompt_uac: bool) -> Result<(), String> {
         {
             let state = self.state.0.lock().unwrap();
             if state.ready && self.writer.lock().unwrap().is_some() {
@@ -182,13 +182,7 @@ impl BridgeClient {
             return Err(message);
         }
 
-        if is_process_elevated() {
-            self.start_direct()?;
-        } else if prompt_uac {
-            self.start_elevated_loopback()?;
-        } else {
-            return Err("Admin permission is needed once to enable virtual gamepads.".into());
-        }
+        self.start_direct()?;
 
         self.wait_ready(Duration::from_secs(25))
     }
