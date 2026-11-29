@@ -201,11 +201,22 @@ class ControllerClient(
     private fun readHost(input: DataInputStream, handle: Long) {
         try {
             while (running.get()) {
-                val message = readMessage(input, handle)
+                val message = try {
+                    readMessage(input, handle)
+                } catch (e: Exception) {
+                    // Any IO error (EOF, socket closed) is fatal for this thread
+                    android.util.Log.e("ControlON", "readHost: fatal read error: ${e.message}")
+                    if (running.get()) disconnect()
+                    return
+                }
+                android.util.Log.d("ControlON", "readHost: got ${message.size}b type=0x${message.getOrElse(0) { 0 }.toInt().and(0xff).toString(16)}")
                 if (message.size == 5 && (message[0].toInt() and 0xff) == 0x82) {
                     val low = ((message[1].toInt() and 0xff) shl 8) or (message[2].toInt() and 0xff)
                     val high = ((message[3].toInt() and 0xff) shl 8) or (message[4].toInt() and 0xff)
+                    android.util.Log.d("ControlON", "readHost: RUMBLE low=$low high=$high")
                     listener.onRumble(low, high)
+                } else {
+                    android.util.Log.w("ControlON", "readHost: unexpected message size=${message.size}")
                 }
             }
         } catch (_: Exception) {

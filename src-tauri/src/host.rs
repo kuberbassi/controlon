@@ -708,6 +708,13 @@ impl HostService {
                 .ok_or_else(|| format!("Player {} is not connected.", slot + 1))?;
             route.rumble.clone()
         };
+        // Log test_rumble for diagnostics
+        if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+            let path = std::path::PathBuf::from(dir).join("ControlON").join("host_debug.log");
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                let _ = writeln!(f, "test_rumble slot={slot} → sending");
+            }
+        }
         route_tx
             .send(Rumble {
                 low_frequency: 45_000,
@@ -1099,8 +1106,24 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
                     };
                     if let Some(packet) = packet {
                         let mut output = writer_stream.lock().unwrap();
-                        if write_frame(&mut *output, &packet).is_err() {
+                        let result = write_frame(&mut *output, &packet);
+                        // Log rumble send result for diagnostics
+                        if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+                            let path = std::path::PathBuf::from(dir).join("ControlON").join("host_debug.log");
+                            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                                match &result {
+                                    Ok(_) => { let _ = writeln!(f, "rumble sent low={} high={} bytes={}", rumble.low_frequency, rumble.high_frequency, packet.len()); }
+                                    Err(e) => { let _ = writeln!(f, "rumble send err: {e}"); }
+                                }
+                            }
+                        }
+                        if result.is_err() {
                             break;
+                        }
+                    } else if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+                        let path = std::path::PathBuf::from(dir).join("ControlON").join("host_debug.log");
+                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                            let _ = writeln!(f, "rumble route stale (send_rumble returned None) low={} high={}", rumble.low_frequency, rumble.high_frequency);
                         }
                     }
                 }
