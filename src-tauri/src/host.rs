@@ -129,6 +129,7 @@ struct BridgeState {
     starting: bool,
     error: Option<String>,
     connected: HashSet<usize>,
+    generation: u64,
 }
 
 struct BridgeClient {
@@ -300,6 +301,11 @@ impl BridgeClient {
     }
 
     fn spawn_reader_buf<R: Read + Send + 'static>(&self, reader: BufReader<R>) {
+        let gen = {
+            let mut b = self.state.0.lock().unwrap();
+            b.generation += 1;
+            b.generation
+        };
         let state = self.state.clone();
         let events_tx = self.events_tx.clone();
         thread::Builder::new()
@@ -350,13 +356,15 @@ impl BridgeClient {
                 }
                 let (lock, changed) = &*state;
                 let mut bridge = lock.lock().unwrap();
-                bridge.ready = false;
-                bridge.starting = false;
-                bridge.connected.clear();
-                if bridge.error.is_none() {
-                    bridge.error = Some("Virtual gamepad helper disconnected.".into());
+                if bridge.generation == gen {
+                    bridge.ready = false;
+                    bridge.starting = false;
+                    bridge.connected.clear();
+                    if bridge.error.is_none() {
+                        bridge.error = Some("Virtual gamepad helper disconnected.".into());
+                    }
+                    changed.notify_all();
                 }
-                changed.notify_all();
             })
             .ok();
     }
