@@ -32,12 +32,7 @@ function handleWindowsDownload(event: MouseEvent): void {
   const button = event.currentTarget;
   if (!(button instanceof HTMLAnchorElement)) return;
 
-  const installerUrl = button.href;
-
-  if (installerUrl !== FALLBACK_URL) {
-    event.preventDefault();
-    startDownload(installerUrl);
-  }
+  if (button.href === FALLBACK_URL) return;
   startDownload(VIGEMBUS_DOWNLOAD_URL);
 }
 
