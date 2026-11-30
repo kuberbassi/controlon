@@ -35,6 +35,9 @@ import androidx.activity.ComponentActivity
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerPadView.Listener, SensorEventListener {
@@ -58,6 +61,11 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private var lastRumbleAmp = 0
     private var sensorManager: SensorManager? = null
     private var gyroSensor: Sensor? = null
+    private var rotationSensor: Sensor? = null
+    private var steeringCenter: Float? = null
+    private var filteredGyroX = 0f
+    private var filteredGyroY = 0f
+    private var lastGyroTimestamp = 0L
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val rumbleAutoStop = Runnable { stopRumble() }
@@ -85,6 +93,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         client = ControllerClient(pairingStore, pad, this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
         setContentView(buildRootView())
         if (pairingStore.lastHost().isNotBlank() && pairingStore.deviceSecret() != null) {
@@ -460,6 +469,16 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 updateGyroRegistration()
             }
         }
+        val recenterGyroBtn = Button(this).apply {
+            text = "Recenter Tilt Steering"
+            isAllCaps = false
+            setOnClickListener {
+                steeringCenter = null
+                filteredGyroX = 0f
+                filteredGyroY = 0f
+                pad.setGyroOffset(0f, 0f)
+            }
+        }
 
         val dzLabel = TextView(this).apply {
             text = "Stick deadzone: ${(pad.deadzone * 100).toInt()}%"
@@ -528,6 +547,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         layout.addView(slotBtn)
         layout.addView(gyroLabel)
         layout.addView(gyroBtn)
+        layout.addView(recenterGyroBtn)
         layout.addView(dzLabel)
         layout.addView(dzSeek)
         layout.addView(gyroSensLabel)
@@ -567,7 +587,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private fun gyroTargetLabel(target: GyroTarget): String = when (target) {
         GyroTarget.OFF -> "Off"
         GyroTarget.RIGHT_STICK -> "Aim (Right Stick)"
-        GyroTarget.LEFT_STICK -> "Steering (Left Stick)"
+        GyroTarget.LEFT_STICK -> "Tilt Steering (Left Stick)"
     }
 
     private fun launchQrScanner() {
@@ -647,10 +667,18 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     private fun updateGyroRegistration() {
         val sm = sensorManager ?: return
-        val sensor = gyroSensor ?: return
         sm.unregisterListener(this)
-        if (connected && gyroTarget != GyroTarget.OFF) {
-            sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_FASTEST)
+        steeringCenter = null
+        filteredGyroX = 0f
+        filteredGyroY = 0f
+        lastGyroTimestamp = 0L
+        val sensor = when (gyroTarget) {
+            GyroTarget.OFF -> null
+            GyroTarget.LEFT_STICK -> rotationSensor
+            GyroTarget.RIGHT_STICK -> gyroSensor
+        }
+        if (connected && sensor != null) {
+            sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
         } else {
             pad.setGyroOffset(0f, 0f)
         }
@@ -660,20 +688,65 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         if (gyroTarget == GyroTarget.OFF || !connected) return
         @Suppress("DEPRECATION")
         val rot = if (Build.VERSION.SDK_INT >= 30) display?.rotation else windowManager.defaultDisplay?.rotation
-        val flip = if (rot == android.view.Surface.ROTATION_270) -1f else 1f
-        val gain = gyroSensitivity * 0.35f
-        fun deadzoneGyro(v: Float): Float = if (abs(v) < 0.035f) 0f else v
+        if (gyroTarget == GyroTarget.LEFT_STICK && event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+            val rotationMatrix = FloatArray(9)
+            val screenMatrix = FloatArray(9)
+            val orientation = FloatArray(3)
+            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+            when (rot ?: android.view.Surface.ROTATION_0) {
+                android.view.Surface.ROTATION_90 ->
+                    SensorManager.remapCoordinateSystem(rotationMatrix, SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X, screenMatrix)
+                android.view.Surface.ROTATION_180 ->
+                    SensorManager.remapCoordinateSystem(rotationMatrix, SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y, screenMatrix)
+                android.view.Surface.ROTATION_270 ->
+                    SensorManager.remapCoordinateSystem(rotationMatrix, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X, screenMatrix)
+                else -> rotationMatrix.copyInto(screenMatrix)
+            }
+            SensorManager.getOrientation(screenMatrix, orientation)
 
-        if (gyroTarget == GyroTarget.LEFT_STICK) {
-            // Steering wheel roll around phone Z-axis
-            val steer = (-deadzoneGyro(event.values[2]) * gain).coerceIn(-1f, 1f)
-            pad.setGyroOffset(steer, 0f)
-        } else {
-            // Right-stick FPS aim: yaw around landscape vertical, pitch around landscape horizontal
+            val pitch = orientation[1]
+            val center = steeringCenter
+            if (center == null) {
+                steeringCenter = pitch
+                return
+            }
+            val delta = atan2(sin(pitch - center), cos(pitch - center))
+            val deadzoneRadians = Math.toRadians(2.5).toFloat()
+            val rangeRadians = Math.toRadians((35f / gyroSensitivity.coerceAtLeast(0.5f)).toDouble()).toFloat()
+            val magnitude = abs(delta)
+            val steer = if (magnitude <= deadzoneRadians) 0f else {
+                (delta.signValue() * ((magnitude - deadzoneRadians) / (rangeRadians - deadzoneRadians))
+                    .coerceIn(0f, 1f))
+            }
+            val smoothed = smoothGyro(steer, 0f, event.timestamp)
+            pad.setGyroOffset(smoothed.first, 0f)
+        } else if (gyroTarget == GyroTarget.RIGHT_STICK && event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+            // Smooth the rate signal to remove sensor jitter without adding noticeable latency.
+            val flip = if (rot == android.view.Surface.ROTATION_270) -1f else 1f
+            val gain = gyroSensitivity * 0.35f
+            fun deadzoneGyro(v: Float): Float =
+                if (abs(v) < 0.035f) 0f else v - 0.035f * v.signValue()
             val yaw = (-deadzoneGyro(event.values[0]) * flip * gain).coerceIn(-1f, 1f)
             val pitch = (deadzoneGyro(event.values[1]) * flip * gain).coerceIn(-1f, 1f)
-            pad.setGyroOffset(yaw, pitch)
+            val smoothed = smoothGyro(yaw, pitch, event.timestamp)
+            pad.setGyroOffset(smoothed.first, smoothed.second)
         }
+    }
+
+    private fun smoothGyro(x: Float, y: Float, timestamp: Long): Pair<Float, Float> {
+        val elapsed = if (lastGyroTimestamp == 0L) 16_000_000L else
+            (timestamp - lastGyroTimestamp).coerceIn(1_000_000L, 100_000_000L)
+        lastGyroTimestamp = timestamp
+        val alpha = elapsed.toFloat() / (45_000_000L + elapsed).toFloat()
+        filteredGyroX += (x - filteredGyroX) * alpha
+        filteredGyroY += (y - filteredGyroY) * alpha
+        return filteredGyroX to filteredGyroY
+    }
+
+    private fun Float.signValue(): Float = when {
+        this > 0f -> 1f
+        this < 0f -> -1f
+        else -> 0f
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

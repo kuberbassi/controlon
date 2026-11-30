@@ -62,9 +62,7 @@ class ControllerPadView(context: Context) : View(context) {
         set(value) {
             field = value
             if (value) {
-                active.clear()
-                leftX = 0f; leftY = 0f; rightX = 0f; rightY = 0f
-                leftTrigger = 0; rightTrigger = 0
+                clearActiveControls()
             }
             invalidate()
         }
@@ -693,7 +691,11 @@ class ControllerPadView(context: Context) : View(context) {
         val dx = x - g.dpadX
         val dy = y - g.dpadY
         val dist = hypot(dx, dy)
-        if (dist < g.dpadRadius * 0.10f) return 0
+        if (dist < g.dpadRadius * 0.10f) {
+            discDpadX = 0f
+            discDpadY = 0f
+            return 0
+        }
         val angleDeg = Math.toDegrees(atan2(-dy.toDouble(), dx.toDouble()))
         // Store normalized analog values for thumb indicator
         val norm = min(dist / g.dpadRadius, 1f)
@@ -774,10 +776,14 @@ class ControllerPadView(context: Context) : View(context) {
                     }
                 }
             }
-            MotionEvent.ACTION_MOVE -> for (index in 0 until event.pointerCount)
-                updateControl(event.getPointerId(index), event.getX(index), event.getY(index), g)
+            MotionEvent.ACTION_MOVE -> {
+                val pointerIds = (0 until event.pointerCount).map(event::getPointerId).toSet()
+                active.keys.filterNot(pointerIds::contains).toList().forEach(::releasePointer)
+                for (index in 0 until event.pointerCount)
+                    updateControl(event.getPointerId(index), event.getX(index), event.getY(index), g)
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> releasePointer(event.getPointerId(event.actionIndex))
-            MotionEvent.ACTION_CANCEL -> active.keys.toList().forEach(::releasePointer)
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> clearActiveControls()
         }
         var currentButtons = 0
         for (c in active.values) currentButtons = currentButtons or c.bit
@@ -841,7 +847,7 @@ class ControllerPadView(context: Context) : View(context) {
             }
             Kind.DISC_DPAD -> {
                 val bits = discDpadBitsAt(x, y, g)
-                ctrl.bit = if (bits != 0) bits else ctrl.bit
+                ctrl.bit = bits
             }
             Kind.ABXY -> {
                 val bits = faceBitsAt(x, y, g)
@@ -914,6 +920,24 @@ class ControllerPadView(context: Context) : View(context) {
             Kind.DISC_DPAD -> { discDpadX = 0f; discDpadY = 0f }
             else -> Unit
         }
+    }
+
+    private fun clearActiveControls() {
+        active.clear()
+        leftX = 0f; leftY = 0f; rightX = 0f; rightY = 0f
+        leftTrigger = 0; rightTrigger = 0
+        discDpadX = 0f; discDpadY = 0f
+        lastLeftStickTickX = 0f; lastLeftStickTickY = 0f
+        lastRightStickTickX = 0f; lastRightStickTickY = 0f
+        lastLeftTriggerBucket = 0; lastRightTriggerBucket = 0
+        lastReportedButtons = 0
+        pendingPressHaptic = false; pendingDragHaptic = false
+        listener?.onPadInputChanged(false)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) clearActiveControls()
     }
 
     companion object {
