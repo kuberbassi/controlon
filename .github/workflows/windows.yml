@@ -11,6 +11,8 @@ on:
       - package-lock.json
       - .github/workflows/windows.yml
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -18,6 +20,7 @@ permissions:
 
 jobs:
   installer:
+    if: github.event_name != 'release'
     runs-on: windows-latest
     steps:
       - name: Get the code
@@ -27,6 +30,8 @@ jobs:
 
       - name: Set up Rust
         uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          cache: false
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -34,14 +39,23 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
       - name: Install NSIS
         run: choco install nsis --no-progress -y
 
       - name: Install packages
         run: npm.cmd ci
 
+      - name: Build HID bridge
+        run: dotnet publish windows/ControlON.HidBridge/ControlON.HidBridge.csproj --configuration Release --runtime win-x64
+
       - name: Build installer
-        run: npx.cmd tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: npx.cmd tauri build --bundles nsis --config src-tauri/tauri.preview.conf.json
+        shell: pwsh
 
       - name: Save installer
         uses: actions/upload-artifact@v4
@@ -49,3 +63,80 @@ jobs:
           name: controlon-windows-preview
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'release'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install NSIS
+        run: choco install nsis --no-progress -y
+
+      - name: Install packages
+        run: npm.cmd ci
+
+      - name: Build HID bridge
+        run: dotnet publish windows/ControlON.HidBridge/ControlON.HidBridge.csproj --configuration Release --runtime win-x64
+
+      - name: Check updater signing key
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            throw "Configure the TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD repository secrets before publishing a Windows release."
+          }
+
+      - name: Build signed installer
+        run: npx.cmd tauri build --bundles nsis
+
+      - name: Publish updater metadata
+        shell: pwsh
+        run: |
+          $bundleDir = "src-tauri/target/release/bundle/nsis"
+          $version = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $installerPath = Join-Path $bundleDir "ControlON_${version}_x64-setup.exe"
+          if (-not (Test-Path -LiteralPath $installerPath)) { throw "The NSIS installer for version $version was not generated." }
+          $signaturePath = "$installerPath.sig"
+          if (-not (Test-Path -LiteralPath $signaturePath)) { throw "The signed updater artifact was not generated." }
+          $releaseInstaller = Join-Path $bundleDir "ControlON-Windows-x64-setup.exe"
+          Copy-Item -LiteralPath $installerPath -Destination $releaseInstaller -Force
+          Copy-Item -LiteralPath $signaturePath -Destination "$releaseInstaller.sig" -Force
+          $manifestPath = Join-Path $bundleDir "latest.json"
+          & pwsh -NoProfile -File scripts/create-tauri-updater-manifest.ps1 `
+            -Version $version `
+            -Tag $env:GITHUB_REF_NAME `
+            -Repository $env:GITHUB_REPOSITORY `
+            -BundleDirectory $bundleDir `
+            -OutputPath $manifestPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $env:GITHUB_REF_NAME `
+            $releaseInstaller `
+            "$releaseInstaller.sig" `
+            $manifestPath `
+            --repo $env:GITHUB_REPOSITORY `
+            --clobber
