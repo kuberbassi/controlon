@@ -13,9 +13,11 @@ ControlON turns an Android phone into a native Xbox 360 (XInput) controller for 
 - Latest Release: https://github.com/kuberbassi/controlon/releases/latest
 - Windows Installer: `ControlON-Windows-x64-setup.exe`
 - Android APK: `ControlON-Android.apk`
+- Required Windows driver: [ViGEmBus 1.22.0 installer](https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe). It is installed separately, is not bundled with ControlON, and the upstream project is archived.
 
 ## About the Author
 - **Name**: Kuber Bassi
+- **Role**: Developer of ControlON
 - **Website**: https://kuberbassi.com
 - **Email**: me@kuberbassi.com
 - **GitHub**: https://github.com/kuberbassi

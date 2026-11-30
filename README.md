@@ -27,7 +27,7 @@ Each phone gets its own player assignment and virtual XInput controller. Inputs 
 
 ## Quick start
 
-1. Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) on Windows.
+1. Install the [ViGEmBus 1.22.0 driver](https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe) on Windows. ViGEmBus is a separate prerequisite and is not included in the ControlON installer. Its upstream project is archived and no longer maintained.
 2. Download and run the [Windows installer](https://github.com/kuberbassi/controlon/releases/latest).
 3. Install the Android APK from the same release.
 4. Connect both devices to the same Wi-Fi network, then pair by QR code or discovery.

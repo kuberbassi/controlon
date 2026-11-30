@@ -7,8 +7,10 @@
   MIT-licensed; preserve its copyright and license notice when redistributing
   the library or derived work.
 - [ViGEmBus](https://github.com/nefarius/ViGEmBus) is a separate Windows
-  virtual gamepad driver that users install on their PC. Its upstream project
-  uses the BSD 3-Clause License. The ControlON installer does not bundle it.
+  virtual gamepad driver that users install on their PC. Download the
+  [official ViGEmBus 1.22.0 installer](https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe).
+  Its upstream project uses the BSD 3-Clause License and is archived; the
+  ControlON installer does not bundle it.
 
 ControlON's Rust core and interface files use the root MIT license. New
 dependencies must keep their own license notices and be listed here before

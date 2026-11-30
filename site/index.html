@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ControlON | Turn your phone into a native Xbox controller</title>
   <meta name="description" content="Turn Android phones into native Xbox controllers for Windows. Pair up to four phones over encrypted local Wi-Fi with responsive touch, gyro, and real-time rumble.">
+  <meta name="author" content="Kuber Bassi">
+  <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#17131f">
   <link rel="icon" type="image/svg+xml" href="./logo.svg">
   <link rel="alternate icon" href="./favicon.ico">
@@ -12,10 +14,30 @@
   <meta property="og:title" content="ControlON | Turn your phone into a native Xbox controller">
   <meta property="og:description" content="Connect up to four Android phones as independent XInput controllers for Windows, with encrypted local networking and real-time rumble.">
   <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ControlON">
+  <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://controlon.kuberbassi.com/">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="ControlON | Phone to native Xbox controller">
   <meta name="twitter:description" content="Encrypted local gamepad connections for Windows, with support for up to four players.">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "ControlON",
+      "description": "Turn Android phones into native Xbox controllers for Windows over encrypted local Wi-Fi.",
+      "applicationCategory": "GameApplication",
+      "operatingSystem": "Windows 10, Windows 11, Android 9.0 and later",
+      "url": "https://controlon.kuberbassi.com/",
+      "downloadUrl": "https://github.com/kuberbassi/controlon/releases/latest",
+      "creator": {
+        "@type": "Person",
+        "name": "Kuber Bassi",
+        "url": "https://kuberbassi.com/",
+        "email": "me@kuberbassi.com"
+      }
+    }
+  </script>
   <style>
     @font-face {
       font-family: "Google Sans Flex";
@@ -82,6 +104,8 @@
     .release-badge { min-height: 34px; margin-bottom: 18px; padding: 0 12px; border: 1px solid var(--outline); border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; color: var(--on-surface-variant); font-size: 12px; font-weight: 650; }
     .release-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 4px rgb(139 212 168 / 12%); }
     .cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
+    .driver-note { margin: 12px 0 0; color: var(--on-surface-variant); font-size: 12px; line-height: 1.5; }
+    .driver-note a { color: var(--primary); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
     .button { min-height: 54px; padding: 0 20px; border: 1px solid var(--outline); border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 12px; background: var(--surface-container); color: var(--on-surface); transition: transform .18s ease, background-color .18s ease, border-color .18s ease; }
     .button:hover { transform: translateY(-2px); border-color: var(--primary); background: var(--surface-high); }
     .button.primary { border-color: transparent; background: linear-gradient(135deg, #a47aff, #cf78ed); color: var(--on-primary); }
@@ -131,6 +155,9 @@
     footer { min-height: 84px; border-top: 1px solid rgb(255 255 255 / 8%); display: flex; align-items: center; justify-content: space-between; gap: 20px; color: var(--muted); font-size: 12px; }
     footer nav { display: flex; flex-wrap: wrap; gap: 18px; }
     footer a:hover { color: var(--primary); }
+    .footer-about { display: grid; gap: 3px; }
+    .footer-about-title { color: var(--on-surface); font-weight: 680; }
+    .footer-about-links { display: flex; flex-wrap: wrap; gap: 12px; }
     @media (max-width: 920px) {
       .hero { grid-template-columns: 1fr; gap: 34px; padding-top: 56px; }
       .hero-visual { max-width: 620px; }
@@ -192,6 +219,7 @@
               <span class="button-copy"><span class="button-title">Get the Android app</span><span id="dl-android-meta" class="button-meta">Android 9.0+</span></span>
             </a>
           </div>
+          <p class="driver-note">Windows also needs the separate <a href="https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" target="_blank" rel="noopener noreferrer">ViGEmBus driver</a>. The upstream project is archived.</p>
         </div>
         <div class="hero-visual" aria-label="Four independent player slots">
           <div class="visual-head"><span>PLAYER SLOTS</span><span class="ready-state">Up to four</span></div>
@@ -218,7 +246,7 @@
       <section id="setup" class="section" aria-labelledby="setup-title">
         <div class="section-heading"><p class="eyebrow">Simple setup</p><h2 id="setup-title">Pair once. Pick up and play.</h2><p>No account or internet connection is needed to play on your local network.</p></div>
         <div class="steps">
-          <article class="step"><span class="step-number">STEP 01</span><h3>Install the Windows host</h3><p>Install ViGEmBus once, then launch ControlON on your PC.</p></article>
+          <article class="step"><span class="step-number">STEP 01</span><h3>Install the Windows host</h3><p>Install the <a href="https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" target="_blank" rel="noopener noreferrer">ViGEmBus driver</a> once, then launch ControlON on your PC.</p></article>
           <article class="step"><span class="step-number">STEP 02</span><h3>Connect your phone</h3><p>Scan the pairing code or select your PC on the same Wi-Fi network.</p></article>
           <article class="step"><span class="step-number">STEP 03</span><h3>Play together</h3><p>Each connected phone appears as its own Xbox controller slot.</p></article>
         </div>
@@ -232,6 +260,13 @@
 
     <footer>
       <span>ControlON | Phone-to-gamepad companion for Windows</span>
+      <div class="footer-about">
+        <span class="footer-about-title">About Kuber Bassi · Developer of ControlON</span>
+        <div class="footer-about-links">
+          <a href="https://kuberbassi.com/" target="_blank" rel="noopener noreferrer">kuberbassi.com</a>
+          <a href="mailto:me@kuberbassi.com">me@kuberbassi.com</a>
+        </div>
+      </div>
       <nav aria-label="Footer navigation">
         <a href="https://github.com/kuberbassi/controlon" target="_blank" rel="noopener noreferrer">Source code</a>
         <a href="https://github.com/kuberbassi/controlon/releases" target="_blank" rel="noopener noreferrer">All releases</a>

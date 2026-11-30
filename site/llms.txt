@@ -5,10 +5,16 @@
 - Website: https://controlon.kuberbassi.com/
 - GitHub: https://github.com/kuberbassi/controlon
 - Releases: https://github.com/kuberbassi/controlon/releases/latest
-- Author: Kuber Bassi (https://kuberbassi.com · me@kuberbassi.com)
+
+## About the Developer
+- Kuber Bassi develops ControlON.
+- Website: https://kuberbassi.com/
+- Email: me@kuberbassi.com
+- GitHub: https://github.com/kuberbassi
 
 ## Key Capabilities
 - Native Xbox 360 (XInput) virtual controller on Windows via WHQL-signed ViGEmBus
+- ViGEmBus 1.22.0 is a separate prerequisite, is not bundled, and its upstream project is archived: https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe
 - Encrypted CON1 binary protocol over TCP (AES-256-GCM) + UDP LAN discovery
 - Real-time dual-motor XInput rumble feedback streamed back to Android haptics
 - 90+ fps touch input, gyroscope aim/steering, floating sticks, up to 4 players
