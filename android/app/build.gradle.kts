@@ -8,13 +8,17 @@ plugins {
 android {
     namespace = "com.kuberbassi.controlon"
     compileSdk = 36
+    buildFeatures {
+        buildConfig = true
+    }
 
     defaultConfig {
-        applicationId = "com.kuberbassi.controlon"
+        applicationId = "com.kuberbassi.controlon.next"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 1
+        versionName = "2.0.0"
+        buildConfigField("String", "GITHUB_REPOSITORY", "\"kuberbassi/controlon\"")
     }
 
     signingConfigs {
@@ -48,6 +52,7 @@ android {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("com.google.android.material:material:1.14.0")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }
 

@@ -1,7 +1,7 @@
 {
     "$schema":  "https://schema.tauri.app/config/2",
     "productName":  "ControlON",
-    "version":  "0.1.2",
+    "version":  "2.0.0",
     "identifier":  "com.kuberbassi.controlon",
     "build":  {
                   "frontendDist":  "../design"
@@ -31,7 +31,7 @@
                                ],
                    "createUpdaterArtifacts":  true,
                    "resources":  {
-                                     "../windows/ControlON.HidBridge/bin/Release/net10.0-windows10.0.26100.0/win-x64/publish/ControlON.HidBridge.exe":  "bin/ControlON.HidBridge.exe"
+                                     "../windows/ControlON.ViGEmHost/bin/Release/net10.0-windows10.0.26100.0/win-x64/publish/ControlON.ViGEmHost.exe":  "bin/ControlON.ViGEmHost.exe"
                                  },
                    "windows":  {
                                    "nsis":  {

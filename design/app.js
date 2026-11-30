@@ -1,10 +1,18 @@
 (() => {
   const root = document.documentElement;
   const toast = document.getElementById('toast');
+  const toastMessage = document.getElementById('toast-message');
+  const toastDismiss = document.getElementById('toast-dismiss');
   const themeButton = document.getElementById('theme-toggle');
   const themeLabel = document.getElementById('theme-label');
   const themeIcon = document.getElementById('theme-icon');
-  const themeSelect = document.getElementById('theme-select');
+  const moreSettingsToggle = document.getElementById('more-settings-toggle');
+  const settingsDialog = document.getElementById('settings-dialog');
+  const closeSettingsButton = document.getElementById('close-settings');
+  const launchStyleControl = document.getElementById('launch-style-control');
+  const launchStyleTrigger = document.getElementById('launch-style-trigger');
+  const launchStyleMenu = document.getElementById('launch-style-menu');
+  const launchStyleValue = document.getElementById('launch-style-value');
   const enableDriverBtn = document.getElementById('enable-driver');
   const hostAddressChip = document.getElementById('host-address-chip');
   const hostAddressText = document.getElementById('host-address-text');
@@ -39,16 +47,24 @@
     root.dataset.theme = dark ? 'dark' : 'light';
     themeLabel.textContent = dark ? 'Light mode' : 'Dark mode';
     themeButton.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} mode`);
-    themeIcon.innerHTML = dark
-      ? '<path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8a8.7 8.7 0 1 0 11.4 11.4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>'
-      : '<circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>';
-    if (themeSelect) themeSelect.value = mode;
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#111714' : '#f2f5f3';
+    themeIcon.textContent = dark ? 'light_mode' : 'dark_mode';
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#15121b' : '#f5f2fa';
   }
   let themeMode = readPreference('controlon-theme') || 'light';
   applyTheme(themeMode);
 
   const invoke = window.__TAURI__?.core?.invoke;
+  const versionLabel = document.getElementById('app-version');
+  if (invoke && versionLabel) {
+    invoke('get_app_version').then(version => {
+      versionLabel.textContent = version;
+    }).catch(error => {
+      console.error('ControlON version:', error);
+      versionLabel.textContent = 'Unavailable';
+    });
+  } else if (versionLabel) {
+    versionLabel.textContent = 'Unavailable';
+  }
 
   async function saveSettings(next) {
     settingsState = next;
@@ -64,11 +80,46 @@
     }
   }
 
+  function setLaunchStyleOpen(open, focusOption = false) {
+    if (!launchStyleTrigger || !launchStyleMenu) return;
+    launchStyleTrigger.setAttribute('aria-expanded', String(open));
+    launchStyleMenu.hidden = !open;
+    if (open && focusOption) {
+      const option = launchStyleMenu.querySelector('[aria-selected="true"]') ||
+        launchStyleMenu.querySelector('[role="option"]');
+      option?.focus();
+    } else if (!open && focusOption) {
+      launchStyleTrigger.focus();
+    }
+  }
+
+  function syncLaunchStyle() {
+    if (!launchStyleTrigger || !launchStyleMenu || !launchStyleValue) return;
+    const selectedValue = String(Boolean(settingsState.startInTray));
+    let selectedLabel = '';
+    launchStyleMenu.querySelectorAll('[role="option"]').forEach(option => {
+      const selected = option.dataset.value === selectedValue;
+      option.setAttribute('aria-selected', String(selected));
+      if (selected) selectedLabel = option.textContent.trim();
+    });
+    launchStyleValue.textContent = selectedLabel;
+    launchStyleTrigger.setAttribute('aria-valuetext', selectedLabel);
+  }
+
   function syncSwitches() {
     document.querySelectorAll('.switch[data-setting]').forEach(toggle => {
       const key = toggle.dataset.setting;
-      toggle.setAttribute('aria-checked', String(Boolean(settingsState[key])));
+      const value = key === 'automaticUpdates'
+        ? Boolean(settingsState.autoCheckUpdates && settingsState.installUpdatesOnRestart)
+        : Boolean(settingsState[key]);
+      toggle.setAttribute('aria-checked', String(value));
     });
+    const startupModeRow = document.getElementById('startup-mode-row');
+    if (startupModeRow) {
+      startupModeRow.hidden = !settingsState.startWithWindows;
+      if (startupModeRow.hidden) setLaunchStyleOpen(false);
+    }
+    syncLaunchStyle();
     if (settingsState.theme) {
       themeMode = settingsState.theme;
       writePreference('controlon-theme', themeMode);
@@ -76,18 +127,23 @@
     }
   }
 
+  syncSwitches();
+
   async function loadSettings() {
     if (!invoke) return;
     try {
       settingsState = await invoke('get_settings');
       syncSwitches();
-      if (settingsState.autoCheckUpdates) {
+      if (settingsState.autoCheckUpdates && settingsState.installUpdatesOnRestart) {
         invoke('check_for_updates', { install: false }).then(message => {
           if (String(message).includes('available')) notify(message);
-        }).catch(() => {});
+        }).catch(error => {
+          console.warn('ControlON automatic update check:', error);
+        });
       }
     } catch (error) {
       console.error('ControlON settings:', error);
+      notify(`Could not load desktop settings: ${error}`);
     }
   }
 
@@ -97,38 +153,93 @@
     applyTheme(themeMode);
     saveSettings({ ...settingsState, theme: themeMode });
   });
-  themeSelect.addEventListener('change', event => {
-    themeMode = event.target.value;
-    writePreference('controlon-theme', themeMode);
-    applyTheme(themeMode);
-    saveSettings({ ...settingsState, theme: themeMode });
-  });
   document.querySelectorAll('.switch[data-setting]').forEach(toggle => {
     toggle.addEventListener('click', () => {
       const key = toggle.dataset.setting;
-      const nextValue = !Boolean(settingsState[key]);
+      const currentValue = key === 'automaticUpdates'
+        ? Boolean(settingsState.autoCheckUpdates && settingsState.installUpdatesOnRestart)
+        : Boolean(settingsState[key]);
+      const nextValue = !currentValue;
+      if (key === 'automaticUpdates') {
+        saveSettings({
+          ...settingsState,
+          autoCheckUpdates: nextValue,
+          installUpdatesOnRestart: nextValue,
+        });
+        return;
+      }
       saveSettings({ ...settingsState, [key]: nextValue });
     });
   });
 
-  document.querySelectorAll('.dock-button').forEach(button => button.addEventListener('click', () => {
-    document.querySelectorAll('.dock-button').forEach(item => item.removeAttribute('aria-current'));
-    button.setAttribute('aria-current', 'page');
-    document.querySelectorAll('.page').forEach(section => { section.hidden = section.id !== `${button.dataset.page}-page`; });
-  }));
+  if (launchStyleControl && launchStyleTrigger && launchStyleMenu) {
+    launchStyleTrigger.addEventListener('click', () => {
+      setLaunchStyleOpen(launchStyleTrigger.getAttribute('aria-expanded') !== 'true', true);
+    });
+    launchStyleMenu.addEventListener('click', event => {
+      const option = event.target.closest('[role="option"]');
+      if (!option) return;
+      saveSettings({ ...settingsState, startInTray: option.dataset.value === 'true' });
+      setLaunchStyleOpen(false, true);
+    });
+    launchStyleTrigger.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        setLaunchStyleOpen(true, true);
+      } else if (event.key === 'Escape' && launchStyleTrigger.getAttribute('aria-expanded') === 'true') {
+        event.preventDefault();
+        setLaunchStyleOpen(false);
+      }
+    });
+    launchStyleMenu.addEventListener('keydown', event => {
+      const options = Array.from(launchStyleMenu.querySelectorAll('[role="option"]'));
+      const index = options.indexOf(document.activeElement);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setLaunchStyleOpen(false, true);
+      } else if (event.key === 'Tab') {
+        setLaunchStyleOpen(false);
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+        event.preventDefault();
+        const nextIndex = event.key === 'Home' ? 0
+          : event.key === 'End' ? options.length - 1
+            : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+        options[nextIndex]?.focus();
+      } else if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        options[index]?.click();
+      }
+    });
+    document.addEventListener('pointerdown', event => {
+      if (launchStyleTrigger.getAttribute('aria-expanded') === 'true' &&
+          !launchStyleControl.contains(event.target)) {
+        setLaunchStyleOpen(false);
+      }
+    });
+  }
 
   function notify(message) {
-    toast.textContent = message; toast.classList.add('show'); clearTimeout(toastTimer);
+    toastMessage.textContent = String(message);
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove('show'), 4800);
   }
-  const icon = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.2" stroke="currentColor" stroke-width="1.7"/><path d="M10 5.5h4m-3 13h2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
-  const arrow = '<div class="route-arrow"><svg viewBox="0 0 24 24" fill="none"><path d="M4 12h15m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>';
+  toastDismiss.addEventListener('click', () => {
+    clearTimeout(toastTimer);
+    toast.classList.remove('show');
+  });
+  const phoneIcon = '<span class="material-symbols-rounded" aria-hidden="true">smartphone</span>';
   function rateFor(c) { return rates.get(c.slot) ?? 0; }
   function escapeHtml(text) { return String(text).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])); }
 
   function render(status) {
     const controllers = status.controllers || [];
+    const slots = Array.from({ length: 4 }, (_, slot) =>
+      controllers.find(controller => controller.slot === slot) ||
+      { slot, connected: false, phoneId: null, name: '' },
+    );
     const connected = status.connectedCount || 0;
+    root.dataset.connected = connected > 0 ? 'true' : 'false';
     if (currentPairingCode && ((status.pairedCount || 0) > pairingStartCount || connected > pairingStartConnectedCount)) {
       currentPairingCode = '';
       document.getElementById('pair-dialog').close();
@@ -140,51 +251,86 @@
     if (enableDriverBtn) {
       const driverText = String(status.driver || '');
       const starting = driverText.includes('Waiting') || driverText.includes('Starting');
-      enableDriverBtn.hidden = Boolean(status.elevated) || Boolean(status.driverReady) || starting;
+      enableDriverBtn.hidden = Boolean(status.appUnavailable) || Boolean(status.elevated) || Boolean(status.driverReady) || starting;
     }
-    if (hostAddressChip && status.address && status.port) {
-      currentHostEndpoint = `${status.address}:${status.port}`;
-      hostAddressText.textContent = currentHostEndpoint;
-      hostAddressChip.hidden = false;
+    if (hostAddressChip) {
+      if (status.address && status.port) {
+        currentHostEndpoint = `${status.address}:${status.port}`;
+        hostAddressText.textContent = currentHostEndpoint;
+        hostAddressChip.hidden = false;
+      } else {
+        hostAddressChip.hidden = true;
+      }
     }
-    document.getElementById('host-label').textContent = status.listening ? 'This PC · ready' : 'Host offline';
-    document.getElementById('host-light').style.background = status.listening ? 'var(--green)' : '#bd655c';
-    document.getElementById('slot-count').textContent = `${connected} connected · ${status.pairedCount} paired · ${controllers.length} slots`;
-    document.getElementById('island-status').textContent = connected ? `This PC · ${connected} ${connected === 1 ? 'controller' : 'controllers'} connected` : 'This PC · waiting for a phone';
-    document.getElementById('host-detail').textContent = `${status.driver} · ${status.address}:${status.port} · Encrypted local network`;
-    document.getElementById('diagnostic-summary').textContent = `${connected} active · ${status.driver}`;
+    document.getElementById('host-label').textContent = status.appUnavailable
+      ? 'Preview mode'
+      : status.listening ? 'PC ready' : 'Host offline';
+    document.getElementById('host-light').style.background = status.appUnavailable
+      ? 'var(--outline)'
+      : status.listening ? 'var(--success)' : 'var(--error)';
+    document.getElementById('slot-count').textContent = status.appUnavailable
+      ? 'Four player slots · install the desktop app to connect'
+      : `${connected} connected · ${status.pairedCount || 0} paired · 4 player slots`;
+    document.getElementById('host-detail').textContent = status.appUnavailable
+      ? 'Install the Windows companion to view local network status and pair phones.'
+      : status.address && status.port
+        ? `${status.address}:${status.port} · Encrypted local network`
+        : 'Waiting for the local network host.';
+    document.getElementById('driver-detail').textContent = status.appUnavailable
+      ? 'Desktop app required'
+      : status.driver || 'ViGEmBus status unavailable';
 
     const renderKey = JSON.stringify({
       d: status.driver,
       a: status.address,
-      c: controllers.map(c => [c.slot, c.phoneId, c.name, c.connected]),
+      c: slots.map(c => [c.slot, c.phoneId, c.name, c.connected]),
     });
     if (renderKey === lastRenderKey) {
-      for (const c of controllers) {
+      for (const c of slots) {
         const rateEl = document.querySelector(`[data-rate-slot="${c.slot}"]`);
         if (rateEl && c.connected) rateEl.innerHTML = `${rateFor(c).toFixed(1)} <small>frames/s</small>`;
-        const diagRateEl = document.querySelector(`[data-diag-rate-slot="${c.slot}"]`);
-        if (diagRateEl && c.connected) diagRateEl.textContent = `${rateFor(c).toFixed(1)} frames/s`;
-        const rumbleEl = document.querySelector(`[data-rumble-slot="${c.slot}"]`);
-        if (rumbleEl && c.connected) rumbleEl.textContent = `${c.rumblePackets} packets`;
       }
       return;
     }
     lastRenderKey = renderKey;
 
-    document.getElementById('controller-grid').innerHTML = controllers.map(c => {
+    document.getElementById('controller-grid').innerHTML = slots.map(c => {
       const active = c.connected;
       const name = c.name || (c.phoneId ? 'Paired phone' : 'Available');
       const frameRate = rateFor(c).toFixed(1);
       const actions = c.phoneId
         ? `<div class="controller-actions">${active ? `<button class="mini-btn" type="button" data-action="rumble" data-slot="${c.slot}">Test vibration</button><button class="mini-btn" type="button" data-action="disconnect" data-slot="${c.slot}">Disconnect</button>` : ''}<button class="mini-btn danger" type="button" data-action="forget" data-slot="${c.slot}">Forget phone</button></div>`
         : '';
-      return `<article class="card controller-card"><div class="device-head"><div class="device-id"><div class="device-icon ${c.slot % 2 ? 'purple' : ''}">${icon}</div><div><div class="device-name">${escapeHtml(name)}</div><div class="device-kind">${c.phoneId ? 'Android phone' : 'No phone paired'}</div></div></div><span class="player-name">PLAYER ${c.slot + 1}</span></div><div class="device-health"><span class="connected"><i class="connected-dot" style="${active ? '' : 'background:#aab5ae;box-shadow:none'}"></i>${active ? 'Connected' : c.phoneId ? 'Paired · offline' : 'Available'}</span><span class="latency">${active ? 'Live' : '—'}</span></div><div class="metrics"><div class="metric"><div class="metric-label">Accepted input</div><div class="metric-value" data-rate-slot="${c.slot}">${active ? `${frameRate} <small>frames/s</small>` : '—'}</div></div><div class="metric"><div class="metric-label">Virtual gamepad</div><div class="metric-value">${active ? `XInput <small>slot ${c.slot + 1}</small>` : '—'}</div></div></div>${actions}</article>`;
+      return `
+        <article class="card controller-card">
+          <span class="controller-watermark" aria-hidden="true"></span>
+          <div class="device-head">
+            <div class="device-id">
+              <div class="device-icon">${phoneIcon}</div>
+              <div>
+                <div class="device-name">${escapeHtml(name)}</div>
+                <div class="device-kind">${c.phoneId ? 'Android phone' : 'Ready to pair'}</div>
+              </div>
+            </div>
+            <span class="player-name">PLAYER ${c.slot + 1}</span>
+          </div>
+          <div class="device-health">
+            <span class="connected"><i class="connected-dot" style="${active ? '' : 'background:var(--outline);box-shadow:none'}"></i>${active ? 'Connected' : c.phoneId ? 'Paired · offline' : 'Available'}</span>
+            <span class="latency">${active ? 'Live' : 'Idle'}</span>
+          </div>
+          <div class="metrics">
+            <div class="metric">
+              <div class="metric-label">Accepted input</div>
+              <div class="metric-value" data-rate-slot="${c.slot}">${active ? `${frameRate} <small>frames/s</small>` : '—'}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Virtual gamepad</div>
+              <div class="metric-value">${active ? `XInput <small>slot ${c.slot + 1}</small>` : 'XInput ready'}</div>
+            </div>
+          </div>
+          ${actions}
+        </article>`;
     }).join('');
-
-    const paired = controllers.filter(c => c.phoneId);
-    document.getElementById('route-rows').innerHTML = paired.length ? paired.map(c => `<div class="route-row"><div class="route-node"><div class="route-label">PHONE · PLAYER ${c.slot + 1}</div><div class="route-name">${escapeHtml(c.name || 'Paired phone')}</div></div>${arrow}<div class="route-node pad"><div class="route-label">VIRTUAL PAD</div><div class="route-name">${c.connected ? `XInput · ${c.slot + 1}` : 'Disconnected'}</div></div>${arrow}<div class="route-node"><div class="route-label">GAME INPUT</div><div class="route-name">${c.connected ? 'Available to games' : 'Waiting for phone'}</div></div></div>`).join('') : '<div class="route-row"><div class="route-node"><div class="route-label">PAIR A PHONE</div><div class="route-name">Tap Pair phone above to scan a one-time QR code</div></div></div>';
-    document.getElementById('diagnostic-rows').innerHTML = paired.map(c => `<div class="diagnostic-row"><div class="diag-device"><i class="diag-dot" style="${c.connected ? '' : 'background:#aab5ae'}"></i>${escapeHtml(c.name || `Player ${c.slot + 1}`)} · Player ${c.slot + 1}</div><div class="diag-metric"><span>Accepted input</span><strong data-diag-rate-slot="${c.slot}">${c.connected ? `${rateFor(c).toFixed(1)} frames/s` : 'No input'}</strong></div><div class="diag-metric"><span>Virtual XInput</span><strong>${c.connected ? `Controller ${c.slot + 1}` : 'Offline'}</strong></div><div class="diag-metric"><span>Game vibration</span><strong data-rumble-slot="${c.slot}">${c.connected ? `${c.rumblePackets} packets` : 'No route'}</strong></div></div>`).join('') || '<div class="diagnostic-row"><div class="diag-device">No paired phones</div><div class="diag-metric"><span>Host</span><strong>Listening</strong></div><div class="diag-metric"><span>Input</span><strong>—</strong></div><div class="diag-metric"><span>Vibration</span><strong>—</strong></div></div>';
   }
 
   document.getElementById('controller-grid').addEventListener('click', async event => {
@@ -237,11 +383,29 @@
     });
   }
 
+  if (moreSettingsToggle && settingsDialog && closeSettingsButton) {
+    moreSettingsToggle.addEventListener('click', () => settingsDialog.showModal());
+    closeSettingsButton.addEventListener('click', () => settingsDialog.close());
+    settingsDialog.addEventListener('close', () => moreSettingsToggle.focus());
+    settingsDialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        settingsDialog.close();
+      }
+    });
+  }
+
   async function refresh() {
     if (!invoke) {
-      document.getElementById('host-label').textContent = 'Desktop app required';
-      document.getElementById('island-status').textContent = 'Live host status appears in the installed app';
-      document.getElementById('slot-count').textContent = 'Not connected to a host';
+      render({
+        appUnavailable: true,
+        controllers: [],
+        connectedCount: 0,
+        pairedCount: 0,
+        listening: false,
+        driverReady: false,
+        elevated: false,
+      });
       return;
     }
     try {
@@ -255,7 +419,6 @@
       render(data);
     } catch (error) {
       document.getElementById('host-label').textContent = 'Host unavailable';
-      document.getElementById('island-status').textContent = 'Could not read local host status';
       document.getElementById('slot-count').textContent = 'Retrying…';
       console.error('ControlON host status:', error);
     }
@@ -281,7 +444,7 @@
       pairing.qrModules.forEach((dark, index) => {
         if (dark) path += `M${index % width} ${Math.floor(index / width)}h1v1h-1z`;
       });
-      document.getElementById('pair-code').innerHTML = `<svg viewBox="-2 -2 ${width + 4} ${width + 4}" role="img" aria-label="Scan to pair this phone"><path fill="#fff" d="M-2 -2h${width + 4}v${width + 4}H-2z"/><path fill="#102018" d="${path}"/></svg>`;
+      document.getElementById('pair-code').innerHTML = `<svg viewBox="-2 -2 ${width + 4} ${width + 4}" role="img" aria-label="Scan to pair this phone"><path fill="#fff" d="M-2 -2h${width + 4}v${width + 4}H-2z"/><path fill="#211c2b" d="${path}"/></svg>`;
       document.getElementById('pair-manual').textContent = `${pairing.pcName} · ${pairing.address}:${pairing.port} · Manual code: ${pairing.code}`;
       const dialog = document.getElementById('pair-dialog');
       if (!dialog.open) dialog.showModal();
@@ -318,7 +481,9 @@
     btn.disabled = true;
     btn.textContent = 'Checking…';
     try {
-      const result = await invoke('check_for_updates', { install: Boolean(settingsState.installUpdatesOnRestart) });
+      const result = await invoke('check_for_updates', {
+        install: Boolean(settingsState.autoCheckUpdates && settingsState.installUpdatesOnRestart),
+      });
       notify(result);
     } catch (error) {
       notify(String(error));

@@ -205,7 +205,7 @@ struct Connection {
 /// Owns the mapping between paired phones and virtual gamepad slots.
 ///
 /// The caller supplies monotonic milliseconds from one host clock. Expiring a
-/// phone or explicitly detaching it returns a neutral frame so the HID adapter
+/// phone or explicitly detaching it returns a neutral frame so the gamepad adapter
 /// can release held buttons and avoid stuck inputs.
 #[derive(Debug)]
 pub struct ControllerRouter {

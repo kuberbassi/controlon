@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
@@ -34,6 +35,20 @@ data class PadState(
 
 enum class GyroTarget { OFF, RIGHT_STICK, LEFT_STICK }
 
+private object PadPalette {
+    val backgroundTop = Color.rgb(42, 34, 56)
+    val backgroundMiddle = Color.rgb(26, 22, 34)
+    val backgroundBottom = Color.rgb(16, 14, 21)
+    val surface = Color.rgb(26, 22, 34)
+    val surfaceRaised = Color.rgb(48, 38, 63)
+    val surfacePressed = Color.rgb(64, 52, 81)
+    val accent = Color.rgb(194, 165, 255)
+    val accentBright = Color.rgb(215, 195, 255)
+    val accentMuted = Color.rgb(128, 97, 186)
+    val outline = Color.rgb(91, 70, 119)
+    val guide = Color.rgb(61, 40, 95)
+}
+
 /**
  * High-contrast ControlON touch gamepad:
  *  - LT/RT top-left/right; LB/RB directly beneath them
@@ -42,7 +57,7 @@ enum class GyroTarget { OFF, RIGHT_STICK, LEFT_STICK }
  *  - Full-intensity haptic feedback
  *  - ControlON logo in center guide button
  *  - Glossy ABXY with depth
- *  - Gyro blending at SENSOR_DELAY_FASTEST
+ *  - Screen-relative gyro input with deadzone and response tuning
  */
 class ControllerPadView(context: Context) : View(context) {
     interface Listener {
@@ -56,6 +71,7 @@ class ControllerPadView(context: Context) : View(context) {
     var stickCurve: Float = 1.0f
     var floatingStick: Boolean = false
     var gyroTarget: GyroTarget = GyroTarget.OFF
+    var gyroHapticsEnabled: Boolean = true
 
     // Layout edit mode
     var editLayoutMode: Boolean = false
@@ -63,14 +79,20 @@ class ControllerPadView(context: Context) : View(context) {
             field = value
             if (value) {
                 clearActiveControls()
+                selectedGroup = -1
+            } else {
+                draggingGroup = -1
+                selectedGroup = -1
             }
             invalidate()
         }
 
     private val prefs = context.getSharedPreferences("controlon_pad_layout", Context.MODE_PRIVATE)
+    private val layoutGroupLabels = arrayOf("Shoulders", "Center buttons", "D-pad", "Left stick", "Right stick", "Face buttons")
     private var groupOffsets = FloatArray(12) // [dx, dy] * 6 groups
     private var groupScales = FloatArray(6) { 1f }
     private var draggingGroup = -1
+    private var selectedGroup = -1
     private var dragStartX = 0f
     private var dragStartY = 0f
     private var dragOrigDx = 0f
@@ -89,6 +111,21 @@ class ControllerPadView(context: Context) : View(context) {
     private val boldTypeface = Typeface.create("sans-serif-black", Typeface.BOLD)
     private val medTypeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     private var bgShader: Shader? = null
+    private var idleShader: Shader? = null
+    private var auroraShader: Shader? = null
+    private var secondaryAuroraShader: Shader? = null
+    private val auroraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val auroraPath = Path()
+    private val secondaryAuroraPath = Path()
+    private val doodleDrawable = context.getDrawable(R.drawable.controller_doodle)?.mutate()
+    private var isConnected = false
+    private val auroraFrame = object : Runnable {
+        override fun run() {
+            if (!isConnected || !isAttachedToWindow) return
+            invalidate()
+            postDelayed(this, 80L)
+        }
+    }
     private val tempRect = RectF()
     private val controlonPath = Path()
 
@@ -113,6 +150,9 @@ class ControllerPadView(context: Context) : View(context) {
     private var lastLeftTriggerBucket = 0
     private var lastRightTriggerBucket = 0
     private var lastAnalogTickAt = 0L
+    private var lastGyroHapticXZone = 0
+    private var lastGyroHapticYZone = 0
+    private var lastGyroHapticAt = 0L
 
     private enum class Kind { BUTTON, DISC_DPAD, ABXY, LEFT_STICK, RIGHT_STICK, LEFT_TRIGGER, RIGHT_TRIGGER }
     private data class PointerControl(var kind: Kind, var bit: Int = 0)
@@ -158,11 +198,53 @@ class ControllerPadView(context: Context) : View(context) {
 
     init { loadLayoutPrefs() }
 
+    fun setConnected(connected: Boolean) {
+        if (isConnected == connected) return
+        isConnected = connected
+        if (!connected) {
+            lastGyroHapticXZone = 0
+            lastGyroHapticYZone = 0
+        }
+        removeCallbacks(auroraFrame)
+        if (connected && isAttachedToWindow) post(auroraFrame)
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (isConnected) post(auroraFrame)
+    }
+
     fun setGyroOffset(x: Float, y: Float) {
-        gyroX = x.coerceIn(-1f, 1f)
-        gyroY = y.coerceIn(-1f, 1f)
+        val nextX = x.coerceIn(-1f, 1f)
+        val nextY = y.coerceIn(-1f, 1f)
+        if (isConnected && gyroTarget != GyroTarget.OFF && gyroHapticsEnabled) {
+            val xZone = gyroHapticZone(nextX)
+            val yZone = gyroHapticZone(nextY)
+            val enteredBand = (xZone != lastGyroHapticXZone && xZone != 0) ||
+                (yZone != lastGyroHapticYZone && yZone != 0)
+            val now = SystemClock.elapsedRealtime()
+            if (enteredBand && now - lastGyroHapticAt >= 120L) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                lastGyroHapticAt = now
+            }
+            lastGyroHapticXZone = xZone
+            lastGyroHapticYZone = yZone
+        } else {
+            lastGyroHapticXZone = 0
+            lastGyroHapticYZone = 0
+        }
+        gyroX = nextX
+        gyroY = nextY
         listener?.onPadInputChanged(false)
         postInvalidateOnAnimation()
+    }
+
+    private fun gyroHapticZone(value: Float): Int {
+        val magnitude = abs(value)
+        if (magnitude < 0.18f) return 0
+        val band = (((magnitude - 0.18f) / 0.22f).toInt() + 1).coerceIn(1, 4)
+        return if (value < 0f) -band else band
     }
 
     fun resetCustomLayout() {
@@ -171,8 +253,8 @@ class ControllerPadView(context: Context) : View(context) {
     }
 
     fun adjustSelectedGroupScale(delta: Float) {
-        if (draggingGroup in 0..5) {
-            groupScales[draggingGroup] = (groupScales[draggingGroup] + delta).coerceIn(0.75f, 1.4f)
+        if (selectedGroup in 0..5) {
+            groupScales[selectedGroup] = (groupScales[selectedGroup] + delta).coerceIn(0.75f, 1.4f)
             saveLayoutPrefs(); invalidate()
         }
     }
@@ -199,8 +281,26 @@ class ControllerPadView(context: Context) : View(context) {
         super.onSizeChanged(w, h, oldw, oldh)
         bgShader = RadialGradient(
             w * 0.50f, h * 0.40f, max(w, h) * 0.75f,
-            intArrayOf(0xff0d2033.toInt(), 0xff07111a.toInt(), 0xff030608.toInt()),
+            intArrayOf(PadPalette.backgroundTop, PadPalette.backgroundMiddle, PadPalette.backgroundBottom),
             floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        idleShader = LinearGradient(
+            0f, 0f, w.toFloat(), h.toFloat(),
+            intArrayOf(0xffffffff.toInt(), 0xfff8f5ff.toInt(), 0xffeee8f8.toInt()),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        auroraShader = LinearGradient(
+            0f, 0f, w.toFloat(), h.toFloat(),
+            intArrayOf(0x2d9d72ff, 0x557a4bd0, 0x2b5e37b2, 0x005e37b2),
+            floatArrayOf(0f, 0.38f, 0.76f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        secondaryAuroraShader = LinearGradient(
+            w.toFloat(), 0f, 0f, h.toFloat(),
+            intArrayOf(0x226c43b5, 0x3e9b65e8, 0x205d39a8, 0x005d39a8),
+            floatArrayOf(0f, 0.42f, 0.78f, 1f),
             Shader.TileMode.CLAMP,
         )
     }
@@ -287,9 +387,7 @@ class ControllerPadView(context: Context) : View(context) {
         super.onDraw(canvas)
         val g = geometry()
 
-        paint.shader = bgShader
-        canvas.drawRect(0f, 0f, g.w, g.h, paint)
-        paint.shader = null
+        drawBackground(canvas, g.w, g.h)
 
         // Triggers and bumpers
         drawTrigger(canvas, g.ltRect, leftTrigger, "LT")
@@ -319,12 +417,105 @@ class ControllerPadView(context: Context) : View(context) {
         drawFaceButtons(canvas, g.faceX, g.faceY, g.faceRadius)
 
         if (editLayoutMode) {
-            paint.color = 0x4400e5ff
-            textPaint.color = 0xff7ef4ff.toInt()
+            drawEditSelection(canvas, g)
+            paint.color = 0x44c2a5ff
+            textPaint.color = PadPalette.accentBright
             textPaint.textSize = min(g.h * 0.034f, 20f * resources.displayMetrics.density)
             textPaint.typeface = medTypeface
-            canvas.drawText("LAYOUT EDIT — Drag any control group to reposition", g.w * 0.5f, g.h * 0.962f, textPaint)
+            val hint = if (selectedGroup in 0..5) {
+                "LAYOUT EDIT | ${layoutGroupLabels[selectedGroup]} · ${(groupScales[selectedGroup] * 100f).toInt()}%"
+            } else {
+                "LAYOUT EDIT | Tap a group to select · drag to move · resize"
+            }
+            canvas.drawText(hint, g.w * 0.5f, g.h * 0.962f, textPaint)
         }
+    }
+
+    private fun drawBackground(canvas: Canvas, width: Float, height: Float) {
+        paint.alpha = 255
+        paint.shader = if (isConnected) bgShader else idleShader
+        canvas.drawRect(0f, 0f, width, height, paint)
+        paint.shader = null
+
+        if (isConnected) drawAurora(canvas, width, height)
+        drawDoodles(canvas, width, height)
+    }
+
+    private fun drawAurora(canvas: Canvas, width: Float, height: Float) {
+        val phase = SystemClock.uptimeMillis() / 5_000.0
+        val sway = sin(phase).toFloat()
+        val drift = cos(phase * 0.73).toFloat()
+
+        auroraPath.reset()
+        auroraPath.moveTo(0f, height * (0.18f + 0.05f * sway))
+        auroraPath.cubicTo(
+            width * 0.19f, height * (0.02f + 0.06f * drift),
+            width * 0.36f, height * (0.53f + 0.05f * sway),
+            width * 0.58f, height * (0.24f + 0.05f * drift),
+        )
+        auroraPath.cubicTo(
+            width * 0.79f, height * (0.01f + 0.05f * sway),
+            width * 0.91f, height * (0.46f + 0.05f * drift),
+            width, height * (0.20f + 0.04f * sway),
+        )
+        auroraPath.lineTo(width, height * 0.59f)
+        auroraPath.cubicTo(
+            width * 0.80f, height * 0.83f,
+            width * 0.65f, height * (0.35f + 0.04f * sway),
+            width * 0.43f, height * 0.68f,
+        )
+        auroraPath.cubicTo(
+            width * 0.22f, height * 0.91f,
+            width * 0.09f, height * (0.55f + 0.04f * drift),
+            0f, height * 0.80f,
+        )
+        auroraPath.close()
+
+        secondaryAuroraPath.reset()
+        secondaryAuroraPath.moveTo(0f, height * (0.68f + 0.03f * drift))
+        secondaryAuroraPath.cubicTo(
+            width * 0.22f, height * 0.46f,
+            width * 0.41f, height * (0.90f + 0.03f * sway),
+            width * 0.64f, height * 0.61f,
+        )
+        secondaryAuroraPath.cubicTo(
+            width * 0.81f, height * 0.41f,
+            width * 0.92f, height * (0.76f + 0.03f * drift),
+            width, height * 0.53f,
+        )
+        secondaryAuroraPath.lineTo(width, height)
+        secondaryAuroraPath.lineTo(0f, height)
+        secondaryAuroraPath.close()
+
+        auroraPaint.shader = auroraShader
+        canvas.drawPath(auroraPath, auroraPaint)
+        auroraPaint.shader = secondaryAuroraShader
+        canvas.drawPath(secondaryAuroraPath, auroraPaint)
+        auroraPaint.shader = null
+    }
+
+    private fun drawDoodles(canvas: Canvas, width: Float, height: Float) {
+        val size = min(width, height) * 0.16f
+        val alpha = if (isConnected) 62 else 48
+        drawDoodle(canvas, width * 0.31f, height * 0.49f, size, -12f, alpha)
+        drawDoodle(canvas, width * 0.70f, height * 0.47f, size * 0.88f, 14f, alpha)
+        drawDoodle(canvas, width * 0.50f, height * 0.87f, size * 0.72f, -7f, alpha)
+    }
+
+    private fun drawDoodle(canvas: Canvas, centerX: Float, centerY: Float, size: Float, rotation: Float, alpha: Int) {
+        val drawable = doodleDrawable ?: return
+        val halfSize = size / 2f
+        canvas.save()
+        canvas.rotate(rotation, centerX, centerY)
+        drawable.alpha = alpha
+        drawable.setBounds(
+            (centerX - halfSize).toInt(),
+            (centerY - halfSize).toInt(),
+            (centerX + halfSize).toInt(),
+            (centerY + halfSize).toInt(),
+        )
+        drawable.draw(canvas)
+        canvas.restore()
     }
 
     private fun isPressed(bit: Int): Boolean {
@@ -334,15 +525,15 @@ class ControllerPadView(context: Context) : View(context) {
 
     private fun drawTrigger(canvas: Canvas, rect: RectF, value: Int, label: String) {
         val r = rect.height() * 0.22f
-        paint.color = if (value > 0) 0xff102636.toInt() else 0xff0a1420.toInt()
+        paint.color = if (value > 0) PadPalette.surfaceRaised else PadPalette.surface
         canvas.drawRoundRect(rect, r, r, paint)
         if (value > 0) {
             val frac = (value / 65535f).coerceIn(0f, 1f)
-            paint.color = 0x5500d0ff
+            paint.color = 0x55c2a5ff
             tempRect.set(rect.left + 2f, rect.bottom - (rect.height() - 4f) * frac, rect.right - 2f, rect.bottom - 2f)
             canvas.drawRoundRect(tempRect, r * 0.75f, r * 0.75f, paint)
         }
-        strokePaint.color = if (value > 0) 0xff1be0ff.toInt() else 0xff1b4f65.toInt()
+        strokePaint.color = if (value > 0) PadPalette.accent else PadPalette.outline
         strokePaint.strokeWidth = max(2f, rect.height() * 0.025f)
         canvas.drawRoundRect(rect, r, r, strokePaint)
         drawPillBadge(canvas, rect.centerX(), rect.centerY(), rect.width() * 0.38f, rect.height() * 0.44f, label, value > 0)
@@ -351,9 +542,9 @@ class ControllerPadView(context: Context) : View(context) {
     private fun drawBumper(canvas: Canvas, rect: RectF, label: String, bit: Int) {
         val pressed = isPressed(bit)
         val r = rect.height() * 0.24f
-        paint.color = if (pressed) 0xff143449.toInt() else 0xff0a1420.toInt()
+        paint.color = if (pressed) PadPalette.surfaceRaised else PadPalette.surface
         canvas.drawRoundRect(rect, r, r, paint)
-        strokePaint.color = if (pressed) 0xff1be0ff.toInt() else 0xff1b4f65.toInt()
+        strokePaint.color = if (pressed) PadPalette.accent else PadPalette.outline
         strokePaint.strokeWidth = max(2f, rect.height() * 0.025f)
         canvas.drawRoundRect(rect, r, r, strokePaint)
         drawPillBadge(canvas, rect.centerX(), rect.centerY(), rect.width() * 0.38f, rect.height() * 0.46f, label, pressed)
@@ -361,56 +552,44 @@ class ControllerPadView(context: Context) : View(context) {
 
     private fun drawPillBadge(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, text: String, active: Boolean) {
         tempRect.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
-        paint.color = if (active) 0xff0d2838.toInt() else 0xff050a0f.toInt()
+        paint.color = if (active) PadPalette.surfaceRaised else PadPalette.backgroundBottom
         canvas.drawRoundRect(tempRect, h * 0.20f, h * 0.20f, paint)
-        textPaint.color = if (active) 0xff8df3ff.toInt() else 0xffeaf5f8.toInt()
+        textPaint.color = if (active) PadPalette.accentBright else 0xfff5f0fa.toInt()
         textPaint.textSize = h * 0.57f
         textPaint.typeface = medTypeface
         canvas.drawText(text, cx, cy + textPaint.textSize * 0.35f, textPaint)
     }
 
-    /** ControlON logo: controller silhouette + wifi arc instead of Xbox X. */
+    /** ControlON mark in the system button. */
     private fun drawGuide(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
         val pressed = isPressed(BIT_GUIDE)
         val half = radius * 1.40f
         tempRect.set(cx - half, cy - half, cx + half, cy + half)
-        paint.color = 0xff08121c.toInt()
+        paint.color = PadPalette.surface
         canvas.drawRoundRect(tempRect, half * 0.36f, half * 0.36f, paint)
-        strokePaint.color = if (pressed) 0xff30eaff.toInt() else 0xff1a506a.toInt()
+        strokePaint.color = if (pressed) PadPalette.accentBright else PadPalette.outline
         strokePaint.strokeWidth = max(2f, radius * 0.045f)
         canvas.drawRoundRect(tempRect, half * 0.36f, half * 0.36f, strokePaint)
 
-        // Dark teal circle
-        paint.color = if (pressed) 0xff1e6b52.toInt() else 0xff0d4734.toInt()
+        paint.color = if (pressed) 0xff7754b3.toInt() else PadPalette.guide
         canvas.drawCircle(cx, cy, radius * 0.92f, paint)
 
-        // Glossy rim
         paint.color = 0x30ffffff
         tempRect.set(cx - radius * 0.7f, cy - radius * 0.82f, cx + radius * 0.7f, cy + radius * 0.1f)
         canvas.drawArc(tempRect, 195f, 150f, false, paint)
 
-        // Controller body silhouette (mini)
-        val sc = radius * 0.52f
-        paint.color = Color.WHITE
-        controlonPath.reset()
-        // Rounded rect body
-        val bl = cx - sc * 0.78f; val bt = cy - sc * 0.42f
-        val bw = sc * 1.56f; val bh = sc * 0.84f
-        controlonPath.addRoundRect(RectF(bl, bt, bl + bw, bt + bh), sc * 0.22f, sc * 0.22f, Path.Direction.CW)
-        // Left grip
-        controlonPath.addRoundRect(RectF(bl - sc * 0.08f, bt + bh * 0.5f, bl + sc * 0.38f, bt + bh * 1.3f), sc * 0.18f, sc * 0.18f, Path.Direction.CW)
-        // Right grip
-        controlonPath.addRoundRect(RectF(bl + bw - sc * 0.38f, bt + bh * 0.5f, bl + bw + sc * 0.08f, bt + bh * 1.3f), sc * 0.18f, sc * 0.18f, Path.Direction.CW)
-        canvas.drawPath(controlonPath, paint)
-
-        // Wi-Fi arc (3 arcs above)
-        strokePaint.color = 0xff2ae8c0.toInt()
+        strokePaint.color = Color.WHITE
         strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.strokeWidth = radius * 0.085f
-        val arcCx = cx; val arcCy = cy + sc * 0.14f
-        canvas.drawArc(RectF(arcCx - sc * 0.26f, arcCy - sc * 0.78f, arcCx + sc * 0.26f, arcCy - sc * 0.26f), 210f, 120f, false, strokePaint)
-        strokePaint.strokeWidth = radius * 0.065f
-        canvas.drawArc(RectF(arcCx - sc * 0.14f, arcCy - sc * 0.58f, arcCx + sc * 0.14f, arcCy - sc * 0.3f), 210f, 120f, false, strokePaint)
+        strokePaint.strokeWidth = radius * 0.16f
+        tempRect.set(cx - radius * 0.5f, cy - radius * 0.5f, cx + radius * 0.5f, cy + radius * 0.5f)
+        canvas.drawArc(tempRect, 55f, 250f, false, strokePaint)
+        paint.color = PadPalette.accentBright
+        controlonPath.reset()
+        controlonPath.moveTo(cx - radius * 0.12f, cy - radius * 0.25f)
+        controlonPath.lineTo(cx + radius * 0.34f, cy)
+        controlonPath.lineTo(cx - radius * 0.12f, cy + radius * 0.25f)
+        controlonPath.close()
+        canvas.drawPath(controlonPath, paint)
         strokePaint.strokeCap = Paint.Cap.BUTT
     }
 
@@ -420,9 +599,9 @@ class ControllerPadView(context: Context) : View(context) {
     ) {
         val pressed = isPressed(bit)
         tempRect.set(cx - half, cy - half, cx + half, cy + half)
-        paint.color = 0xff09131d.toInt()
+        paint.color = PadPalette.surface
         canvas.drawRoundRect(tempRect, half * 0.36f, half * 0.36f, paint)
-        strokePaint.color = if (pressed) 0xff1be0ff.toInt() else 0xff1b566c.toInt()
+        strokePaint.color = if (pressed) PadPalette.accent else PadPalette.outline
         strokePaint.strokeWidth = max(2f, half * 0.045f)
         canvas.drawRoundRect(tempRect, half * 0.36f, half * 0.36f, strokePaint)
 
@@ -440,7 +619,7 @@ class ControllerPadView(context: Context) : View(context) {
 
         when {
             label != null -> {
-                textPaint.color = if (pressed) 0xff8df3ff.toInt() else 0xfff3f7f8.toInt()
+                textPaint.color = if (pressed) PadPalette.accentBright else 0xfff3f7f8.toInt()
                 textPaint.textSize = cr * 0.76f
                 textPaint.typeface = boldTypeface
                 canvas.drawText(label, cx, cy + textPaint.textSize * 0.35f, textPaint)
@@ -478,22 +657,22 @@ class ControllerPadView(context: Context) : View(context) {
         val right = (dpadBits and BIT_DPAD_RIGHT) != 0
 
         // Outer disc
-        paint.color = 0xff0a1420.toInt()
+        paint.color = PadPalette.surface
         canvas.drawCircle(cx, cy, radius, paint)
-        strokePaint.color = 0xff1b4f65.toInt()
+        strokePaint.color = PadPalette.outline
         strokePaint.strokeWidth = max(2f, radius * 0.028f)
         canvas.drawCircle(cx, cy, radius, strokePaint)
 
         // Inner dividers (cross lines creating 4 sectors)
         val divW = max(2f, radius * 0.045f)
-        strokePaint.color = 0xff0d1e2c.toInt()
+        strokePaint.color = 0xff251d34.toInt()
         strokePaint.strokeWidth = divW
         canvas.drawLine(cx - radius, cy, cx + radius, cy, strokePaint)
         canvas.drawLine(cx, cy - radius, cx, cy + radius, strokePaint)
 
         // Sector highlights on press
         fun sectorArc(startAngle: Float, pressed: Boolean) {
-            paint.color = if (pressed) 0xff15394f.toInt() else 0xff0d1e2c.toInt()
+            paint.color = if (pressed) PadPalette.surfacePressed else 0xff251d34.toInt()
             tempRect.set(cx - radius * 0.98f, cy - radius * 0.98f, cx + radius * 0.98f, cy + radius * 0.98f)
             canvas.drawArc(tempRect, startAngle + 5f, 80f, true, paint)
         }
@@ -505,7 +684,7 @@ class ControllerPadView(context: Context) : View(context) {
         // Active sector glow
         fun sectorGlow(startAngle: Float, pressed: Boolean) {
             if (!pressed) return
-            paint.color = 0x2200e5ff
+            paint.color = 0x22c2a5ff
             tempRect.set(cx - radius * 0.95f, cy - radius * 0.95f, cx + radius * 0.95f, cy + radius * 0.95f)
             canvas.drawArc(tempRect, startAngle + 5f, 80f, true, paint)
         }
@@ -520,7 +699,7 @@ class ControllerPadView(context: Context) : View(context) {
             val ax = cx + (arrowR * cos(Math.toRadians(angle))).toFloat()
             val ay = cy + (arrowR * sin(Math.toRadians(angle))).toFloat()
             val pr = (dpadBits and bit) != 0
-            paint.color = if (pr) 0xff30e8ff.toInt() else 0xff1b6880.toInt()
+            paint.color = if (pr) PadPalette.accentBright else PadPalette.accentMuted
             val s = radius * 0.14f
             val path = Path()
             when (bit) {
@@ -538,9 +717,9 @@ class ControllerPadView(context: Context) : View(context) {
         arrowAt(0.0, BIT_DPAD_RIGHT)
 
         // Centre dot
-        paint.color = 0xff0f1e2c.toInt()
+        paint.color = 0xff251d34.toInt()
         canvas.drawCircle(cx, cy, radius * 0.14f, paint)
-        strokePaint.color = 0xff1b566c.toInt()
+        strokePaint.color = PadPalette.outline
         strokePaint.strokeWidth = max(1.5f, radius * 0.022f)
         canvas.drawCircle(cx, cy, radius * 0.14f, strokePaint)
 
@@ -548,15 +727,15 @@ class ControllerPadView(context: Context) : View(context) {
         if (dpadBits != 0) {
             val tx = cx + discDpadX * radius * 0.60f
             val ty = cy - discDpadY * radius * 0.60f
-            paint.color = 0x5500e5ff
+            paint.color = 0x55c2a5ff
             canvas.drawCircle(tx, ty, radius * 0.20f, paint)
-            paint.color = 0xff1be8ff.toInt()
+            paint.color = PadPalette.accent
             canvas.drawCircle(tx, ty, radius * 0.11f, paint)
         }
 
         // Cyan ring outline when any direction pressed
         if (dpadBits != 0) {
-            strokePaint.color = 0xff1be0ff.toInt()
+            strokePaint.color = PadPalette.accent
             strokePaint.strokeWidth = max(2f, radius * 0.028f)
             canvas.drawCircle(cx, cy, radius, strokePaint)
         }
@@ -569,24 +748,24 @@ class ControllerPadView(context: Context) : View(context) {
 
     private fun drawStick(canvas: Canvas, cx: Float, cy: Float, radius: Float, x: Float, y: Float, clicked: Boolean) {
         // Dark well
-        paint.color = 0xff06111b.toInt()
+        paint.color = PadPalette.backgroundBottom
         canvas.drawCircle(cx, cy, radius, paint)
 
         // Concentric ring guides
         for (i in 1..2) {
-            strokePaint.color = 0x180a4055
+            strokePaint.color = 0x185b4677
             strokePaint.strokeWidth = max(1f, radius * 0.015f)
             canvas.drawCircle(cx, cy, radius * (0.4f + i * 0.26f), strokePaint)
         }
 
         // Outer ring
-        strokePaint.color = if (clicked || x != 0f || y != 0f) 0xff3df0ff.toInt() else 0xff16cbe6.toInt()
+        strokePaint.color = if (clicked || x != 0f || y != 0f) PadPalette.accentBright else PadPalette.accentMuted
         strokePaint.strokeWidth = max(2.5f, radius * 0.038f)
         canvas.drawCircle(cx, cy, radius, strokePaint)
 
         // Inner glow when tilted
         if (x != 0f || y != 0f) {
-            paint.color = 0x1e00e5ff
+            paint.color = 0x1ec2a5ff
             canvas.drawCircle(cx, cy, radius * 0.92f, paint)
         }
 
@@ -595,9 +774,9 @@ class ControllerPadView(context: Context) : View(context) {
         val tx = cx + x * travel
         val ty = cy - y * travel
         val capR = radius * 0.36f
-        paint.color = 0x3300e5ff
+        paint.color = 0x33c2a5ff
         canvas.drawCircle(tx, ty, capR * 1.24f, paint)
-        paint.color = if (clicked) 0xff8af4ff.toInt() else 0xff08e1ff.toInt()
+        paint.color = if (clicked) PadPalette.accentBright else PadPalette.accent
         canvas.drawCircle(tx, ty, capR, paint)
         // Rim highlight
         paint.color = 0x50ffffff
@@ -618,10 +797,10 @@ class ControllerPadView(context: Context) : View(context) {
         val box = radius * 1.26f
         tempRect.set(cx - box, cy - box, cx + box, cy + box)
         // Dark backdrop with rounded square
-        paint.color = if (pressed) 0xff122840.toInt() else 0xff09131d.toInt()
+        paint.color = if (pressed) PadPalette.surfacePressed else PadPalette.surface
         canvas.drawRoundRect(tempRect, box * 0.34f, box * 0.34f, paint)
         // Rim
-        strokePaint.color = if (pressed) 0xff1be0ff.toInt() else 0xff1b566c.toInt()
+        strokePaint.color = if (pressed) PadPalette.accent else PadPalette.outline
         strokePaint.strokeWidth = max(2f, radius * 0.045f)
         canvas.drawRoundRect(tempRect, box * 0.34f, box * 0.34f, strokePaint)
 
@@ -739,6 +918,41 @@ class ControllerPadView(context: Context) : View(context) {
         return -1
     }
 
+    private fun drawEditSelection(canvas: Canvas, g: PadGeometry) {
+        if (selectedGroup !in 0..5) return
+        strokePaint.shader = null
+        strokePaint.color = PadPalette.accentBright
+        strokePaint.strokeWidth = max(2f, min(g.w, g.h) * 0.0035f)
+        strokePaint.style = Paint.Style.STROKE
+        val padding = max(4f, min(g.w, g.h) * 0.008f)
+        when (selectedGroup) {
+            0 -> {
+                drawEditRect(canvas, g.ltRect, padding)
+                drawEditRect(canvas, g.rtRect, padding)
+                drawEditRect(canvas, g.lbRect, padding)
+                drawEditRect(canvas, g.rbRect, padding)
+            }
+            1 -> {
+                tempRect.set(g.w * 0.31f, g.h * 0.03f, g.w * 0.69f, g.h * 0.60f)
+                canvas.drawRoundRect(tempRect, padding * 2f, padding * 2f, strokePaint)
+            }
+            2 -> canvas.drawCircle(g.dpadX, g.dpadY, g.dpadRadius * 1.35f, strokePaint)
+            3 -> canvas.drawCircle(g.leftStickX, g.leftStickY, g.leftStickRadius * 1.35f, strokePaint)
+            4 -> canvas.drawCircle(g.rightStickX, g.rightStickY, g.rightStickRadius * 1.35f, strokePaint)
+            5 -> canvas.drawCircle(g.faceX, g.faceY, g.faceRadius * 3.15f, strokePaint)
+        }
+    }
+
+    private fun drawEditRect(canvas: Canvas, rect: RectF, padding: Float) {
+        tempRect.set(
+            rect.left - padding,
+            rect.top - padding,
+            rect.right + padding,
+            rect.bottom + padding,
+        )
+        canvas.drawRoundRect(tempRect, padding * 2f, padding * 2f, strokePaint)
+    }
+
     // ── Touch handling ────────────────────────────────────────────────────────
 
     @Synchronized
@@ -754,7 +968,13 @@ class ControllerPadView(context: Context) : View(context) {
                 val id = event.getPointerId(index)
                 val px = event.getX(index); val py = event.getY(index)
                 val control = controlAt(px, py, g)
-                if (control != null && (control.kind !in setOf(Kind.LEFT_STICK, Kind.RIGHT_STICK) ||
+                if (control != null && (control.kind !in setOf(
+                        Kind.LEFT_STICK,
+                        Kind.RIGHT_STICK,
+                        Kind.LEFT_TRIGGER,
+                        Kind.RIGHT_TRIGGER,
+                        Kind.DISC_DPAD,
+                    ) ||
                             active.values.none { it.kind == control.kind })) {
                     active[id] = control
                     if (control.kind == Kind.LEFT_STICK) {
@@ -782,7 +1002,8 @@ class ControllerPadView(context: Context) : View(context) {
                 for (index in 0 until event.pointerCount)
                     updateControl(event.getPointerId(index), event.getX(index), event.getY(index), g)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> releasePointer(event.getPointerId(event.actionIndex))
+            MotionEvent.ACTION_UP -> clearActiveControls()
+            MotionEvent.ACTION_POINTER_UP -> releasePointer(event.getPointerId(event.actionIndex))
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> clearActiveControls()
         }
         var currentButtons = 0
@@ -801,18 +1022,23 @@ class ControllerPadView(context: Context) : View(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 draggingGroup = groupAt(event.x, event.y, g)
+                selectedGroup = draggingGroup
                 if (draggingGroup >= 0) {
                     dragStartX = event.x; dragStartY = event.y
                     dragOrigDx = groupOffsets[draggingGroup * 2]
                     dragOrigDy = groupOffsets[draggingGroup * 2 + 1]
                 }
+                invalidate()
             }
             MotionEvent.ACTION_MOVE -> if (draggingGroup >= 0) {
                 groupOffsets[draggingGroup * 2] = (dragOrigDx + (event.x - dragStartX) / g.w).coerceIn(-0.35f, 0.35f)
                 groupOffsets[draggingGroup * 2 + 1] = (dragOrigDy + (event.y - dragStartY) / g.h).coerceIn(-0.35f, 0.35f)
                 invalidate()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (draggingGroup >= 0) saveLayoutPrefs()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                if (draggingGroup >= 0) saveLayoutPrefs()
+                draggingGroup = -1
+            }
         }
     }
 
@@ -827,7 +1053,7 @@ class ControllerPadView(context: Context) : View(context) {
                 if (bucket != lastLeftTriggerBucket) {
                     lastLeftTriggerBucket = bucket
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastAnalogTickAt >= 36L) {
+                    if (now - lastAnalogTickAt >= 72L) {
                         lastAnalogTickAt = now
                         pendingDragHaptic = true
                     }
@@ -839,7 +1065,7 @@ class ControllerPadView(context: Context) : View(context) {
                 if (bucket != lastRightTriggerBucket) {
                     lastRightTriggerBucket = bucket
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastAnalogTickAt >= 36L) {
+                    if (now - lastAnalogTickAt >= 72L) {
                         lastAnalogTickAt = now
                         pendingDragHaptic = true
                     }
@@ -881,7 +1107,7 @@ class ControllerPadView(context: Context) : View(context) {
             val hitRim = curMag >= 0.96f && prevMag < 0.96f
             if (dist >= 0.22f || hitRim) {
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastAnalogTickAt >= 36L) {
+                if (now - lastAnalogTickAt >= 72L) {
                     lastAnalogTickAt = now
                     lastLeftStickTickX = dx; lastLeftStickTickY = dy
                     pendingDragHaptic = true
@@ -895,7 +1121,7 @@ class ControllerPadView(context: Context) : View(context) {
             val hitRim = curMag >= 0.96f && prevMag < 0.96f
             if (dist >= 0.22f || hitRim) {
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastAnalogTickAt >= 36L) {
+                if (now - lastAnalogTickAt >= 72L) {
                     lastAnalogTickAt = now
                     lastRightStickTickX = dx; lastRightStickTickY = dy
                     pendingDragHaptic = true
@@ -922,6 +1148,7 @@ class ControllerPadView(context: Context) : View(context) {
         }
     }
 
+    @Synchronized
     private fun clearActiveControls() {
         active.clear()
         leftX = 0f; leftY = 0f; rightX = 0f; rightY = 0f
@@ -938,6 +1165,12 @@ class ControllerPadView(context: Context) : View(context) {
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) clearActiveControls()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(auroraFrame)
+        clearActiveControls()
+        super.onDetachedFromWindow()
     }
 
     companion object {

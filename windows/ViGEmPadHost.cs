@@ -6,7 +6,7 @@ namespace ControlON.Windows;
 
 /// <summary>
 /// Owns one ViGEmBus Xbox 360 virtual controller per player slot.
-/// Drop-in replacement for HidMaestroPadHost — same public API.
+/// Owns the ViGEmBus controller host for each player slot.
 /// </summary>
 public sealed class ViGEmPadHost : IDisposable
 {

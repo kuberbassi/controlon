@@ -1,5 +1,8 @@
 # Build
 
+For the Android and Windows CI pipelines and release procedures, see
+[`../BUILD.md`](../BUILD.md).
+
 ## Rust core
 
 Install Rust, then run:
@@ -26,14 +29,18 @@ For a signed release APK, set up `android/keystore.properties` and run with
 `-Variant Release`. Keep the keystore safe; updates must use the same signing
 key as the installed APK.
 
-## Windows adapter
+## Windows ViGEm host
 
-`windows/ControlON.Windows.csproj` targets .NET 10 and Windows 10 SDK
-10.0.26100. It references the vendored HIDMaestro SDK. Building the full
-virtual gamepad needs Visual Studio C++ tools, Windows SDK, and WDK native
-payloads. Follow the build scripts and instructions in
-[`../third_party/HIDMaestro`](../third_party/HIDMaestro).
+`windows/ControlON.Windows.csproj` targets .NET 10 and uses
+`Nefarius.ViGEm.Client` to communicate with ViGEmBus. Install the ViGEmBus
+driver separately on Windows before connecting a phone. The helper is
+published as a self-contained Native AOT executable:
 
-The adapter and NativeAOT bridge build locally. The Tauri shell and Android APK
-also build locally. The network host, pairing UI, and live input route are not
-connected yet, so these are preview builds rather than playable releases.
+```powershell
+dotnet publish windows/ControlON.ViGEmHost/ControlON.ViGEmHost.csproj `
+  --configuration Release --runtime win-x64
+```
+
+The Tauri installer bundles that helper at `bin/ControlON.ViGEmHost.exe`.
+Build the desktop installer with `npm.cmd ci` followed by
+`npm.cmd run desktop:build`.

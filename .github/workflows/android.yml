@@ -7,6 +7,9 @@ on:
       - android/**
       - android-native/**
       - controlon-core/**
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/**
       - scripts/android-build.ps1
       - .github/workflows/android.yml
   pull_request:
@@ -28,6 +31,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           target: aarch64-linux-android
+          cache: false
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -37,18 +41,18 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36'
 
       - name: Install Android NDK
         run: sdkmanager "ndk;27.2.12479018"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.14.3
 
       - name: Build APK
         shell: pwsh
-        run: ./scripts/android-build.ps1 -Variant Debug
+        run: ./scripts/android-build.ps1 -Variant Debug -NdkVersion 27.2.12479018
 
       - name: Save APK
         uses: actions/upload-artifact@v4

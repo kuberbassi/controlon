@@ -1,0 +1,15 @@
+<resources>
+    <style name="Theme.ControlON" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/controlon_primary</item>
+        <item name="colorOnPrimary">@color/controlon_on_primary</item>
+        <item name="colorSecondary">@color/controlon_secondary</item>
+        <item name="colorSurface">@color/controlon_surface</item>
+        <item name="colorOnSurface">@color/controlon_on_surface</item>
+        <item name="android:colorAccent">@color/controlon_primary</item>
+        <item name="android:windowBackground">@color/controlon_background</item>
+        <item name="android:navigationBarColor">@color/controlon_background</item>
+        <item name="android:statusBarColor">@color/controlon_background</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

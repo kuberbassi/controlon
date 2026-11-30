@@ -1,0 +1,9 @@
+<resources>
+    <color name="controlon_background">#17131F</color>
+    <color name="controlon_surface">#211C2B</color>
+    <color name="controlon_primary">#C2A5FF</color>
+    <color name="controlon_on_primary">#2B1559</color>
+    <color name="controlon_secondary">#D5C2FA</color>
+    <color name="controlon_on_surface">#F5F0FA</color>
+    <color name="controlon_icon_background">#211C2B</color>
+</resources>

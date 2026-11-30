@@ -1,188 +1,242 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ControlON — Phone as a Native Xbox 360 Controller</title>
-  <meta name="description" content="Turn your Android phone into a low-latency, encrypted Xbox 360 controller for Windows with full XInput rumble feedback." />
-  <meta name="theme-color" content="#0b120f" />
-  <link rel="icon" type="image/svg+xml" href="./logo.svg" />
-  <link rel="alternate icon" href="./favicon.ico" />
-  <link rel="canonical" href="https://controlon.kuberbassi.com/" />
-  <meta property="og:title" content="ControlON — Phone as a Native Xbox 360 Controller" />
-  <meta property="og:description" content="Zero-bloat LAN gamepad for Windows. Encrypted AES-GCM transport, 90+ fps touch & gyro input, ViGEmBus XInput emulation, and real-time game rumble feedback." />
-  <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://controlon.kuberbassi.com/" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="ControlON — Phone as a Native Xbox 360 Controller" />
-  <meta name="twitter:description" content="Encrypted LAN Xbox 360 controller for Windows with real-time XInput rumble." />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ControlON | Turn your phone into a native Xbox controller</title>
+  <meta name="description" content="Turn Android phones into native Xbox controllers for Windows. Pair up to four phones over encrypted local Wi-Fi with responsive touch, gyro, and real-time rumble.">
+  <meta name="theme-color" content="#17131f">
+  <link rel="icon" type="image/svg+xml" href="./logo.svg">
+  <link rel="alternate icon" href="./favicon.ico">
+  <link rel="canonical" href="https://controlon.kuberbassi.com/">
+  <meta property="og:title" content="ControlON | Turn your phone into a native Xbox controller">
+  <meta property="og:description" content="Connect up to four Android phones as independent XInput controllers for Windows, with encrypted local networking and real-time rumble.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://controlon.kuberbassi.com/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="ControlON | Phone to native Xbox controller">
+  <meta name="twitter:description" content="Encrypted local gamepad connections for Windows, with support for up to four players.">
   <style>
-    :root {
-      --bg: #0b120f;
-      --surface: #121c17;
-      --surface-2: #18251e;
-      --border: rgba(255, 255, 255, 0.08);
-      --text: #eef5f0;
-      --muted: #92a69b;
-      --accent: #2ce8b5;
-      --accent-dim: rgba(44, 232, 181, 0.14);
-      --radius: 16px;
+    @font-face {
+      font-family: "Google Sans Flex";
+      src: url("./fonts/GoogleSansFlex.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 100 1000;
+      font-display: swap;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: radial-gradient(circle at 18% 0%, #132a20 0%, var(--bg) 55%);
-      color: var(--text);
-      line-height: 1.55;
+    @font-face {
+      font-family: "Material Symbols Rounded";
+      src: url("./fonts/MaterialSymbolsRounded.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 100 700;
+      font-display: block;
+    }
+    :root {
+      color-scheme: dark;
+      --background: #17131f;
+      --surface: #211c2b;
+      --surface-container: #292333;
+      --surface-high: #332c3f;
+      --on-surface: #f5f0fa;
+      --on-surface-variant: #c5bdcf;
+      --muted: #a59bad;
+      --outline: #51485e;
+      --primary: #c2a5ff;
+      --on-primary: #2b1559;
+      --primary-container: #45316b;
+      --on-primary-container: #eadbff;
+      --secondary: #d5c2fa;
+      --success: #8bd4a8;
+      --logo-mark: #f5f0fa;
+      --radius-large: 24px;
+      --radius-medium: 16px;
+      --radius-small: 12px;
+      font-family: "Google Sans Flex", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
       -webkit-font-smoothing: antialiased;
     }
+    .material-symbols-rounded { font-family: "Material Symbols Rounded"; font-weight: normal; font-style: normal; font-size: 24px; line-height: 1; letter-spacing: normal; text-transform: none; white-space: nowrap; direction: ltr; font-feature-settings: "liga"; -webkit-font-smoothing: antialiased; font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 24; }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; min-width: 320px; background: radial-gradient(ellipse at 82% 4%, rgb(148 80 255 / 14%), transparent 34rem), var(--background); color: var(--on-surface); line-height: 1.55; }
     a { color: inherit; text-decoration: none; }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
-    header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 20px 0; border-bottom: 1px solid var(--border);
+    a:focus-visible { outline: 3px solid var(--primary); outline-offset: 4px; border-radius: 4px; }
+    .wrap { width: min(1180px, 100% - 40px); margin: 0 auto; }
+    .topbar { min-height: 88px; display: flex; align-items: center; justify-content: space-between; gap: 24px; border-bottom: 1px solid rgb(255 255 255 / 8%); }
+    .brand-lockup { display: inline-flex; align-items: center; gap: 10px; }
+    .brand-mark { width: 42px; height: 42px; flex: 0 0 42px; }
+    .brand-mark .mark-shape { fill: var(--logo-mark); }
+    .brand-mark .mark-play { fill: var(--primary); }
+    .brand-wordmark { color: var(--on-surface); font-size: 25px; font-weight: 730; letter-spacing: -.065em; }
+    .brand-wordmark span { color: var(--primary); }
+    .nav-links { display: flex; align-items: center; gap: 26px; color: var(--on-surface-variant); font-size: 14px; font-weight: 560; }
+    .nav-links a:hover { color: var(--primary); }
+    .nav-cta { min-height: 42px; padding: 0 16px; border: 1px solid var(--outline); border-radius: 999px; display: inline-flex; align-items: center; color: var(--on-surface); }
+    .nav-cta:hover { background: var(--surface-container); }
+    main { padding-bottom: 24px; }
+    .hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(360px, .9fr); align-items: center; gap: 52px; padding: 78px 0 68px; }
+    .eyebrow { margin: 0 0 14px; color: var(--primary); font-size: 13px; font-weight: 740; letter-spacing: .11em; text-transform: uppercase; }
+    h1 { max-width: 680px; margin: 0; font-size: clamp(42px, 5.2vw, 66px); line-height: 1.04; letter-spacing: -.055em; font-weight: 730; }
+    .hero-copy { max-width: 610px; margin: 20px 0 28px; color: var(--on-surface-variant); font-size: 18px; line-height: 1.65; }
+    .release-badge { min-height: 34px; margin-bottom: 18px; padding: 0 12px; border: 1px solid var(--outline); border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; color: var(--on-surface-variant); font-size: 12px; font-weight: 650; }
+    .release-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 4px rgb(139 212 168 / 12%); }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
+    .button { min-height: 54px; padding: 0 20px; border: 1px solid var(--outline); border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 12px; background: var(--surface-container); color: var(--on-surface); transition: transform .18s ease, background-color .18s ease, border-color .18s ease; }
+    .button:hover { transform: translateY(-2px); border-color: var(--primary); background: var(--surface-high); }
+    .button.primary { border-color: transparent; background: linear-gradient(135deg, #a47aff, #cf78ed); color: var(--on-primary); }
+    .button.primary:hover { background: linear-gradient(135deg, #b18eff, #dc8af5); }
+    .button-copy { display: grid; gap: 1px; }
+    .button-title { font-size: 14px; font-weight: 730; }
+    .button-meta { color: inherit; opacity: .76; font-size: 11px; }
+    .hero-visual { position: relative; isolation: isolate; overflow: hidden; padding: 20px; border: 1px solid var(--outline); border-radius: 30px; background: linear-gradient(145deg, var(--surface-container), var(--surface)); box-shadow: 0 24px 70px rgb(0 0 0 / 24%); }
+    .hero-visual::before { content: ""; position: absolute; z-index: 0; top: -105px; right: -80px; width: 250px; height: 250px; border-radius: 50%; background: radial-gradient(circle, rgb(190 125 255 / 38%), rgb(129 84 230 / 12%) 48%, transparent 72%); }
+    .hero-visual::after { content: ""; position: absolute; z-index: 0; right: 22px; bottom: 8px; width: 148px; height: 112px; background: var(--primary); opacity: .10; pointer-events: none; -webkit-mask: url("./assets/gamepad-2.svg") center / contain no-repeat; mask: url("./assets/gamepad-2.svg") center / contain no-repeat; }
+    .hero-visual > * { position: relative; z-index: 1; }
+    .visual-head { margin: 1px 2px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--on-surface-variant); font-size: 12px; font-weight: 650; }
+    .ready-state { display: inline-flex; align-items: center; gap: 8px; color: var(--success); }
+    .ready-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .slot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .slot { --slot-accent: #c2a5ff; min-height: 112px; padding: 15px; border: 1px solid var(--outline); border-radius: var(--radius-medium); background: linear-gradient(145deg, color-mix(in srgb, var(--slot-accent) 9%, var(--surface)), var(--surface) 72%); }
+    .slot:nth-child(2) { --slot-accent: #d99cff; }
+    .slot:nth-child(3) { --slot-accent: #9daaff; }
+    .slot:nth-child(4) { --slot-accent: #ed9cda; }
+    .slot-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .slot-number { color: var(--slot-accent); font-size: 11px; font-weight: 760; letter-spacing: .08em; }
+    .slot-mark { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--slot-accent) 18%, var(--surface)); color: var(--slot-accent); }
+    .slot-mark .material-symbols-rounded { font-size: 18px; }
+    .slot-title { margin-top: 12px; font-size: 14px; font-weight: 690; }
+    .slot-subtitle { margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .visual-foot { margin: 14px 2px 1px; color: var(--muted); font-size: 11px; }
+    .section { padding: 54px 0; }
+    .section-heading { max-width: 680px; margin-bottom: 24px; }
+    .section-heading h2 { margin: 0; font-size: clamp(27px, 3.2vw, 38px); line-height: 1.15; letter-spacing: -.035em; }
+    .section-heading p { margin: 10px 0 0; color: var(--on-surface-variant); font-size: 15px; }
+    .feature-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .feature { min-height: 194px; padding: 20px; border: 1px solid var(--outline); border-radius: var(--radius-large); background: var(--surface); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+    .feature:hover, .slot:hover, .step:hover { transform: translateY(-2px); border-color: var(--primary); box-shadow: 0 12px 28px rgb(0 0 0 / 14%); }
+    .feature-icon { width: 40px; height: 40px; margin-bottom: 18px; border-radius: 13px; display: grid; place-items: center; background: var(--primary-container); color: var(--on-primary-container); }
+    .feature-icon .material-symbols-rounded { font-size: 22px; }
+    .feature h3 { margin: 0 0 7px; font-size: 16px; letter-spacing: -.01em; }
+    .feature p { margin: 0; color: var(--on-surface-variant); font-size: 13px; line-height: 1.55; }
+    .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .step { min-height: 154px; padding: 20px; border: 1px solid transparent; border-radius: var(--radius-large); background: var(--surface-container); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+    .slot { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+    .step-number { color: var(--primary); font-size: 12px; font-weight: 760; letter-spacing: .1em; }
+    .step h3 { margin: 12px 0 6px; font-size: 16px; }
+    .step p { margin: 0; color: var(--on-surface-variant); font-size: 13px; }
+    .closing { margin: 38px 0 58px; padding: 34px; border: 1px solid var(--outline); border-radius: 28px; display: flex; align-items: center; justify-content: space-between; gap: 24px; background: linear-gradient(110deg, var(--surface-container), var(--surface)); }
+    .closing h2 { margin: 0; font-size: clamp(23px, 3vw, 32px); letter-spacing: -.035em; }
+    .closing p { margin: 7px 0 0; color: var(--on-surface-variant); font-size: 14px; }
+    footer { min-height: 84px; border-top: 1px solid rgb(255 255 255 / 8%); display: flex; align-items: center; justify-content: space-between; gap: 20px; color: var(--muted); font-size: 12px; }
+    footer nav { display: flex; flex-wrap: wrap; gap: 18px; }
+    footer a:hover { color: var(--primary); }
+    @media (max-width: 920px) {
+      .hero { grid-template-columns: 1fr; gap: 34px; padding-top: 56px; }
+      .hero-visual { max-width: 620px; }
+      .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
-    .nav-links { display: flex; gap: 20px; align-items: center; font-size: 0.92rem; color: var(--muted); }
-    .nav-links a:hover { color: var(--text); }
-    .badge {
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 6px 12px; border-radius: 999px;
-      background: var(--accent-dim); color: var(--accent);
-      font-size: 0.82rem; font-weight: 600; margin-bottom: 18px;
+    @media (max-width: 620px) {
+      .wrap { width: min(100% - 28px, 1180px); }
+      .topbar { min-height: 72px; }
+      .brand-mark { width: 36px; height: 36px; flex-basis: 36px; }
+      .brand-wordmark { font-size: 22px; }
+      .nav-links { gap: 13px; font-size: 12px; }
+      .nav-links a:nth-child(2) { display: none; }
+      .nav-cta { min-height: 38px; padding: 0 12px; }
+      .hero { gap: 28px; padding: 44px 0 34px; }
+      h1 { font-size: clamp(39px, 11vw, 54px); }
+      .hero-copy { font-size: 16px; }
+      .button { width: 100%; }
+      .hero-visual { padding: 14px; border-radius: 24px; }
+      .slot-grid { gap: 8px; }
+      .slot { min-height: 105px; padding: 12px; }
+      .feature-grid, .steps { grid-template-columns: 1fr; }
+      .feature { min-height: 0; }
+      .section { padding: 38px 0; }
+      .closing { align-items: flex-start; flex-direction: column; padding: 24px; }
+      .closing .button { width: auto; }
+      footer { padding: 18px 0; align-items: flex-start; flex-direction: column; }
     }
-    .hero { padding: 72px 0 56px; text-align: center; }
-    h1 {
-      font-size: clamp(2.2rem, 5vw, 3.8rem);
-      line-height: 1.08; letter-spacing: -0.035em;
-      max-width: 780px; margin: 0 auto 18px;
-    }
-    .subtitle {
-      color: var(--muted); font-size: clamp(1rem, 2vw, 1.2rem);
-      max-width: 620px; margin: 0 auto 34px;
-    }
-    .cta-row {
-      display: flex; flex-wrap: wrap; gap: 14px; justify-content: center;
-    }
-    .btn {
-      display: inline-flex; flex-direction: column; align-items: flex-start;
-      padding: 14px 24px; border-radius: 12px; min-width: 230px;
-      border: 1px solid var(--border); background: var(--surface);
-      transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-    }
-    .btn:hover { transform: translateY(-2px); border-color: rgba(44, 232, 181, 0.45); }
-    .btn.primary {
-      background: var(--accent); color: #06140e; border-color: transparent;
-    }
-    .btn.primary .btn-meta { color: rgba(6, 20, 14, 0.78); }
-    .btn-title { font-weight: 700; font-size: 1rem; }
-    .btn-meta { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
-    .grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 16px; margin: 40px 0 72px;
-    }
-    .card {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 24px;
-    }
-    .card h3 { font-size: 1.05rem; margin-bottom: 8px; }
-    .card p { color: var(--muted); font-size: 0.92rem; }
-    .arch {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 28px; margin-bottom: 64px;
-    }
-    .arch h2 { font-size: 1.35rem; margin-bottom: 14px; }
-    .pipeline {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.85rem;
-    }
-    .node {
-      padding: 10px 14px; border-radius: 10px;
-      background: var(--surface-2); border: 1px solid var(--border);
-    }
-    .arrow { color: var(--accent); font-weight: 700; }
-    footer {
-      border-top: 1px solid var(--border); padding: 28px 0 40px;
-      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
-      color: var(--muted); font-size: 0.88rem;
-    }
-    @media (max-width: 640px) {
-      .hero { padding: 48px 0 36px; }
-      .btn { width: 100%; align-items: center; text-align: center; }
-      .nav-links { gap: 14px; font-size: 0.85rem; }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
     }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <header>
-      <div class="brand"><img src="./logo.svg" alt="ControlON" width="28" height="28" style="border-radius:6px" /> ControlON</div>
-      <nav class="nav-links">
+    <header class="topbar">
+      <a class="brand-lockup" href="#" aria-label="ControlON home"><svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><path class="mark-shape" d="M43 11h8l-7 9H25c-7 0-11 4-11 12s4 12 11 12h19l7 9H25C12 53 5 45 5 32s7-21 20-21h18Z"/><path class="mark-play" d="M29 22v20l17-10-17-10Z"/></svg><span class="brand-wordmark">Control<span>ON</span></span></a>
+      <nav class="nav-links" aria-label="Main navigation">
         <a href="#features">Features</a>
-        <a href="#architecture">Architecture</a>
-        <a href="https://github.com/kuberbassi/controlon" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="#setup">How it works</a>
+        <a class="nav-cta" href="https://github.com/kuberbassi/controlon" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
     </header>
 
     <main>
-      <section class="hero">
-        <div class="badge">Latest Release <span id="release-version">v0.1.0</span></div>
-        <h1>Your phone, as a native Xbox 360 controller.</h1>
-        <p class="subtitle">
-          Zero-bloat LAN gamepad for Windows. Encrypted AES-GCM transport, 90+ fps touch &amp; gyro input, ViGEmBus XInput emulation, and real-time game rumble feedback.
-        </p>
-        <div class="cta-row">
-          <a id="dl-windows" class="btn primary" href="https://github.com/kuberbassi/controlon/releases/latest">
-            <span class="btn-title">Download for Windows</span>
-            <span id="dl-windows-meta" class="btn-meta">Windows 10/11 x64 (.exe)</span>
-          </a>
-          <a id="dl-android" class="btn" href="https://github.com/kuberbassi/controlon/releases/latest">
-            <span class="btn-title">Download for Android</span>
-            <span id="dl-android-meta" class="btn-meta">Android 8.0+ (.apk)</span>
-          </a>
+      <section class="hero" aria-labelledby="hero-title">
+        <div>
+          <div class="release-badge"><span class="release-dot" aria-hidden="true"></span>Latest release <span id="release-version">Checking…</span></div>
+          <p class="eyebrow">A gamepad in your pocket</p>
+          <h1 id="hero-title">Your phone. A real Xbox controller.</h1>
+          <p class="hero-copy">Play on Windows with responsive touch and gyro controls. Connect up to four phones, each with its own XInput slot and game rumble.</p>
+          <div class="cta-row">
+            <a id="dl-windows" class="button primary" href="https://github.com/kuberbassi/controlon/releases/latest">
+              <span class="material-symbols-rounded" aria-hidden="true">download</span>
+              <span class="button-copy"><span class="button-title">Download for Windows</span><span id="dl-windows-meta" class="button-meta">Windows 10/11 x64</span></span>
+            </a>
+            <a id="dl-android" class="button" href="https://github.com/kuberbassi/controlon/releases/latest">
+              <span class="material-symbols-rounded" aria-hidden="true">android</span>
+              <span class="button-copy"><span class="button-title">Get the Android app</span><span id="dl-android-meta" class="button-meta">Android 9.0+</span></span>
+            </a>
+          </div>
+        </div>
+        <div class="hero-visual" aria-label="Four independent player slots">
+          <div class="visual-head"><span>PLAYER SLOTS</span><span class="ready-state">Up to four</span></div>
+          <div class="slot-grid">
+            <article class="slot"><div class="slot-top"><span class="slot-number">PLAYER 01</span><span class="slot-mark" aria-hidden="true"><span class="material-symbols-rounded">smartphone</span></span></div><div class="slot-title">Phone → XInput 1</div><div class="slot-subtitle">Independent controls and rumble</div></article>
+            <article class="slot"><div class="slot-top"><span class="slot-number">PLAYER 02</span><span class="slot-mark" aria-hidden="true"><span class="material-symbols-rounded">smartphone</span></span></div><div class="slot-title">Phone → XInput 2</div><div class="slot-subtitle">Independent controls and rumble</div></article>
+            <article class="slot"><div class="slot-top"><span class="slot-number">PLAYER 03</span><span class="slot-mark" aria-hidden="true"><span class="material-symbols-rounded">smartphone</span></span></div><div class="slot-title">Phone → XInput 3</div><div class="slot-subtitle">Independent controls and rumble</div></article>
+            <article class="slot"><div class="slot-top"><span class="slot-number">PLAYER 04</span><span class="slot-mark" aria-hidden="true"><span class="material-symbols-rounded">smartphone</span></span></div><div class="slot-title">Phone → XInput 4</div><div class="slot-subtitle">Independent controls and rumble</div></article>
+          </div>
+          <p class="visual-foot">Each phone keeps its own player assignment from pairing to gameplay.</p>
         </div>
       </section>
 
-      <section id="features" class="grid">
-        <article class="card">
-          <h3>Native XInput via ViGEmBus</h3>
-          <p>Appears to every Windows game, Steam, and emulator as a genuine Xbox 360 controller—no test-signing or driver hacks.</p>
-        </article>
-        <article class="card">
-          <h3>Real-Time Rumble</h3>
-          <p>Dual-motor XInput vibration feedback is captured from games and streamed back to your phone's haptic motor.</p>
-        </article>
-        <article class="card">
-          <h3>Encrypted LAN Transport</h3>
-          <p>Pair once via QR code or UDP auto-discovery. All frames are sealed with per-session AES-GCM encryption.</p>
-        </article>
-        <article class="card">
-          <h3>Gyro Aim &amp; Custom Layout</h3>
-          <p>Built-in gyroscope steering/aiming, floating sticks, deadzone tuning, and up to 4 simultaneous players.</p>
-        </article>
+      <section id="features" class="section" aria-labelledby="features-title">
+        <div class="section-heading"><p class="eyebrow">Built for play</p><h2 id="features-title">Everything a gamepad needs. Nothing to install on your phone but the app.</h2><p>Designed for quick setup, precise input, and dependable Windows compatibility.</p></div>
+        <div class="feature-grid">
+          <article class="feature"><div class="feature-icon" aria-hidden="true"><span class="material-symbols-rounded">sports_esports</span></div><h3>Native XInput</h3><p>Windows games see a virtual Xbox 360 controller through ViGEmBus.</p></article>
+          <article class="feature"><div class="feature-icon" aria-hidden="true"><span class="material-symbols-rounded">touch_app</span></div><h3>Responsive controls</h3><p>Touch, analog sticks, gyro aim, and steering tune to your play style.</p></article>
+          <article class="feature"><div class="feature-icon" aria-hidden="true"><span class="material-symbols-rounded">verified_user</span></div><h3>Encrypted local link</h3><p>Pair over Wi-Fi with per-session AES-GCM protection and no cloud relay.</p></article>
+          <article class="feature"><div class="feature-icon" aria-hidden="true"><span class="material-symbols-rounded">vibration</span></div><h3>Game rumble</h3><p>Receive real-time vibration feedback from compatible Windows games.</p></article>
+        </div>
       </section>
 
-      <section id="architecture" class="arch">
-        <h2>End-to-End Pipeline</h2>
-        <div class="pipeline">
-          <span class="node">Android (Kotlin + JNI)</span>
-          <span class="arrow">→</span>
-          <span class="node">CON1 AES-GCM / TCP</span>
-          <span class="arrow">→</span>
-          <span class="node">Rust Host (Tauri)</span>
-          <span class="arrow">→</span>
-          <span class="node">ViGEmBus Bridge</span>
-          <span class="arrow">→</span>
-          <span class="node">XInput Slot 0–3</span>
+      <section id="setup" class="section" aria-labelledby="setup-title">
+        <div class="section-heading"><p class="eyebrow">Simple setup</p><h2 id="setup-title">Pair once. Pick up and play.</h2><p>No account or internet connection is needed to play on your local network.</p></div>
+        <div class="steps">
+          <article class="step"><span class="step-number">STEP 01</span><h3>Install the Windows host</h3><p>Install ViGEmBus once, then launch ControlON on your PC.</p></article>
+          <article class="step"><span class="step-number">STEP 02</span><h3>Connect your phone</h3><p>Scan the pairing code or select your PC on the same Wi-Fi network.</p></article>
+          <article class="step"><span class="step-number">STEP 03</span><h3>Play together</h3><p>Each connected phone appears as its own Xbox controller slot.</p></article>
         </div>
+      </section>
+
+      <section class="closing" aria-labelledby="closing-title">
+        <div><h2 id="closing-title">Ready for your next game?</h2><p>Get the Windows companion and Android controller app from the latest release.</p></div>
+        <a class="button primary" href="https://github.com/kuberbassi/controlon/releases/latest"><span class="material-symbols-rounded" aria-hidden="true">download</span>View downloads</a>
       </section>
     </main>
 
     <footer>
-      <span>Built by <a href="https://kuberbassi.com" target="_blank" rel="noreferrer"><strong>Kuber Bassi</strong></a> · <a href="mailto:me@kuberbassi.com">me@kuberbassi.com</a></span>
-      <a href="https://github.com/kuberbassi/controlon/releases" target="_blank" rel="noreferrer">All Releases</a>
+      <span>ControlON | Phone-to-gamepad companion for Windows</span>
+      <nav aria-label="Footer navigation">
+        <a href="https://github.com/kuberbassi/controlon" target="_blank" rel="noopener noreferrer">Source code</a>
+        <a href="https://github.com/kuberbassi/controlon/releases" target="_blank" rel="noopener noreferrer">All releases</a>
+        <a href="https://hardwaretester.com/gamepad" target="_blank" rel="noopener noreferrer">Test controller</a>
+      </nav>
     </footer>
   </div>
   <script type="module" src="./dist/main.js"></script>

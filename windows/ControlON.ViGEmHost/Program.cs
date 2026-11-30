@@ -13,7 +13,7 @@ internal static class Program
     private static readonly object LogLock = new();
     private static readonly string LogPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ControlON", "hidbridge.log");
+        "ControlON", "vigem-host.log");
     private static TextWriter _output = Console.Out;
     private static long _inputCount;
 

@@ -62,14 +62,13 @@ pub fn load(app_data_dir: &Path) -> AppSettings {
 
 pub fn save(app_data_dir: &Path, settings: &AppSettings) -> Result<PathBuf, String> {
     let target_dir = if settings.portable_settings {
-        let portable = portable_dir()
-            .ok_or_else(|| "Portable folder could not be resolved.".to_owned())?;
+        let portable =
+            portable_dir().ok_or_else(|| "Portable folder could not be resolved.".to_owned())?;
         fs::create_dir_all(&portable).map_err(|error| {
             format!("Portable folder next to ControlON is not writable: {error}")
         })?;
-        fs::write(portable.join("controlon-portable.flag"), b"1").map_err(|error| {
-            format!("Could not enable portable settings: {error}")
-        })?;
+        fs::write(portable.join("controlon-portable.flag"), b"1")
+            .map_err(|error| format!("Could not enable portable settings: {error}"))?;
         migrate_files(app_data_dir, &portable);
         portable
     } else {

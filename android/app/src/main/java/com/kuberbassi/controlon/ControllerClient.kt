@@ -98,7 +98,7 @@ class ControllerClient(
             writeFrame(output, helloMessage(android.os.Build.MODEL ?: "Android phone"))
             output.flush()
 
-            // First connection can trigger Windows UAC + HIDMaestro driver initialization.
+            // First connection can trigger Windows UAC and ViGEmBus initialization.
             peer.soTimeout = 35_000
             val welcome = readMessage(input, handle)
             check(welcome.isNotEmpty()) { "The PC sent an empty response." }

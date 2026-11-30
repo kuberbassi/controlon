@@ -86,12 +86,18 @@ fn test_rumble(host: State<'_, HostService>, slot: usize) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn get_settings(state: State<'_, AppState>, app: tauri::AppHandle) -> AppSettings {
+fn get_settings(state: State<'_, AppState>, app: tauri::AppHandle) -> Result<AppSettings, String> {
     let mut current = state.settings.lock().unwrap().clone();
-    if let Ok(enabled) = app.autolaunch().is_enabled() {
-        current.start_with_windows = enabled;
-    }
-    current
+    current.start_with_windows = app
+        .autolaunch()
+        .is_enabled()
+        .map_err(|error| format!("Could not read Windows startup status: {error}"))?;
+    Ok(current)
+}
+
+#[tauri::command]
+fn get_app_version(app: tauri::AppHandle) -> String {
+    format!("v{}", app.package_info().version)
 }
 
 #[tauri::command]
@@ -181,8 +187,9 @@ pub fn run() {
                 .path()
                 .resource_dir()?
                 .join("bin")
-                .join("ControlON.HidBridge.exe");
-            let host = HostService::start(active_dir, bridge_path).map_err(std::io::Error::other)?;
+                .join("ControlON.ViGEmHost.exe");
+            let host =
+                HostService::start(active_dir, bridge_path).map_err(std::io::Error::other)?;
             app.manage(host);
             app.manage(AppState {
                 quit: AtomicBool::new(false),
@@ -240,6 +247,7 @@ pub fn run() {
             forget_phone,
             test_rumble,
             get_settings,
+            get_app_version,
             update_settings,
             check_for_updates
         ])

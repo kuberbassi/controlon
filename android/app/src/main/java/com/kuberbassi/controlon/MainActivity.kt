@@ -1,6 +1,5 @@
 package com.kuberbassi.controlon
 
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -21,22 +20,33 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.text.InputType
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
+import androidx.appcompat.app.AlertDialog
+import androidx.core.widget.NestedScrollView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -44,8 +54,8 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private lateinit var client: ControllerClient
     private lateinit var pairingStore: PairingStore
     private lateinit var pad: ControllerPadView
-    private lateinit var connectPill: Button
-    private lateinit var settingsPill: Button
+    private lateinit var connectPill: MaterialButton
+    private lateinit var settingsPill: MaterialButton
     private lateinit var editBar: LinearLayout
     private var connectDialog: AlertDialog? = null
 
@@ -66,14 +76,30 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private var filteredGyroX = 0f
     private var filteredGyroY = 0f
     private var lastGyroTimestamp = 0L
+    private var gyroBiasX = 0f
+    private var gyroBiasY = 0f
+    private var gyroCalibrationActive = false
+    private var gyroCalibrationSamples = 0
+    private var gyroCalibrationSumX = 0.0
+    private var gyroCalibrationSumY = 0.0
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val rumbleAutoStop = Runnable { stopRumble() }
-
-    private val qrScanner = registerForActivityResult(ScanContract()) { result ->
-        scanningQr = false
-        val contents = result.contents ?: return@registerForActivityResult
-        connectFromQr(contents)
+    private val finishGyroCalibration = Runnable {
+        if (!gyroCalibrationActive) return@Runnable
+        gyroCalibrationActive = false
+        if (gyroCalibrationSamples >= 10) {
+            gyroBiasX = (gyroCalibrationSumX / gyroCalibrationSamples).toFloat()
+            gyroBiasY = (gyroCalibrationSumY / gyroCalibrationSamples).toFloat()
+            getPreferences(Context.MODE_PRIVATE).edit()
+                .putFloat("gyro_bias_x", gyroBiasX)
+                .putFloat("gyro_bias_y", gyroBiasY)
+                .apply()
+            Toast.makeText(this, "Gyroscope calibrated", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Could not calibrate. Keep the phone still and try again.", Toast.LENGTH_LONG).show()
+        }
+        updateGyroRegistration()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,15 +111,18 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         loadPreferences()
         pad = ControllerPadView(this).apply {
             listener = this@MainActivity
-            deadzone = getPreferences(Context.MODE_PRIVATE).getFloat("deadzone", 0.03f)
-            stickCurve = getPreferences(Context.MODE_PRIVATE).getFloat("curve", 1.0f)
-            floatingStick = getPreferences(Context.MODE_PRIVATE).getBoolean("floating_stick", false)
+            val prefs = getPreferences(Context.MODE_PRIVATE)
+            deadzone = prefs.getFloat("deadzone", 0.03f).let { if (it.isFinite()) it.coerceIn(0f, 0.15f) else 0.03f }
+            stickCurve = prefs.getFloat("curve", 1.0f).let { if (it.isFinite()) it.coerceIn(0.6f, 2.0f) else 1.0f }
+            floatingStick = prefs.getBoolean("floating_stick", false)
             gyroTarget = this@MainActivity.gyroTarget
+            gyroHapticsEnabled = touchHapticsEnabled
         }
         client = ControllerClient(pairingStore, pad, this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
-        rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
         setContentView(buildRootView())
         if (pairingStore.lastHost().isNotBlank() && pairingStore.deviceSecret() != null) {
@@ -102,53 +131,90 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         if (!connected) {
             uiHandler.postDelayed({ if (!connected && !isFinishing) showConnectDialog() }, 250)
         }
-        checkForAppUpdate()
+        uiHandler.postDelayed({ if (!isFinishing) checkForAppUpdate() }, 1_000L)
     }
 
-    private fun checkForAppUpdate() {
-        Thread {
+    private fun checkForAppUpdate(showUpToDate: Boolean = false) {
+        Thread({
+            var connection: java.net.HttpURLConnection? = null
             try {
-                val url = java.net.URL("https://api.github.com/repos/kuberbassi/controlon/releases/latest")
-                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                val repository = BuildConfig.GITHUB_REPOSITORY
+                val releasePage = "https://github.com/$repository/releases/latest"
+                val url = java.net.URL("https://api.github.com/repos/$repository/releases/latest")
+                connection = (url.openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "GET"
                     setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "ControlON-Android")
                     connectTimeout = 5000
                     readTimeout = 5000
                 }
-                if (conn.responseCode != 200) return@Thread
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                check(connection.responseCode == 200) {
+                    "Release check returned HTTP ${connection.responseCode}."
+                }
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
                 val json = org.json.JSONObject(body)
                 val latestTag = json.optString("tag_name", "").removePrefix("v").trim()
-                if (latestTag.isEmpty()) return@Thread
-                val currentVersion = packageManager.getPackageInfo(packageName, 0).versionName?.removePrefix("v")?.trim() ?: "0.0.0"
-                if (!isNewerVersion(latestTag, currentVersion)) return@Thread
+                check(latestTag.isNotEmpty()) { "The latest release has no version tag." }
+                val currentVersion = packageManager.getPackageInfo(packageName, 0).versionName
+                    ?.removePrefix("v")?.trim() ?: error("The installed app version is unavailable.")
+                if (!isNewerVersion(latestTag, currentVersion)) {
+                    if (showUpToDate) {
+                        uiHandler.post { Toast.makeText(this, "ControlON is up to date.", Toast.LENGTH_SHORT).show() }
+                    }
+                    return@Thread
+                }
 
-                var apkUrl = json.optString("html_url", "https://github.com/kuberbassi/controlon/releases/latest")
+                var apkUrl = json.optString("html_url").ifBlank { releasePage }
                 val assets = json.optJSONArray("assets")
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
                         val asset = assets.getJSONObject(i)
                         if (asset.optString("name", "").endsWith(".apk")) {
-                            apkUrl = asset.optString("browser_download_url", apkUrl)
+                            val candidate = asset.optString("browser_download_url")
+                            val candidateUri = runCatching { java.net.URI(candidate) }.getOrNull()
+                            if (candidateUri?.scheme == "https" && candidateUri.host == "github.com") {
+                                apkUrl = candidate
+                            }
                             break
                         }
                     }
                 }
                 uiHandler.post {
-                    if (isFinishing) return@post
-                    connectDialog?.dismiss()
-                    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                        .setTitle("Update Required (v$latestTag)")
-                        .setMessage("A newer version of ControlON is available. Please update to continue using the app.")
-                        .setCancelable(false)
-                        .setPositiveButton("Download Update") { _, _ ->
-                            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(apkUrl)))
-                            finish()
+                    if (isFinishing || isDestroyed) return@post
+                    val showUpdate = {
+                        if (!isFinishing && !isDestroyed) {
+                            MaterialAlertDialogBuilder(this)
+                                .setTitle("Update available · v$latestTag")
+                                .setMessage("A newer version of ControlON is ready to download.")
+                                .setPositiveButton("Download") { _, _ ->
+                                    runCatching {
+                                        startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                                    }.onFailure { error ->
+                                        Toast.makeText(this, "Could not open the download: ${error.localizedMessage}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                                .setNegativeButton("Later", null)
+                                .showWithTouchHaptics()
                         }
-                        .show()
+                    }
+                    val pairingDialog = connectDialog
+                    if (pairingDialog?.isShowing == true) {
+                        pairingDialog.setOnDismissListener { showUpdate() }
+                    } else {
+                        showUpdate()
+                    }
                 }
-            } catch (_: Exception) { }
-        }.start()
+            } catch (error: Exception) {
+                android.util.Log.w("ControlON", "Could not check for app updates.", error)
+                if (showUpToDate) {
+                    uiHandler.post {
+                        Toast.makeText(this, "Could not check for updates. Try again when online.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }, "controlon-update-check").apply { isDaemon = true }.start()
     }
 
     private fun isNewerVersion(latest: String, current: String): Boolean {
@@ -175,7 +241,11 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         rumbleEnabled = prefs.getBoolean("haptics", true)
         rumbleStrength = prefs.getFloat("rumble_strength", 1.0f)
         touchHapticsEnabled = prefs.getBoolean("touch_haptics", true)
-        gyroSensitivity = prefs.getFloat("gyro_sens", 1.6f)
+        gyroSensitivity = prefs.getFloat("gyro_sens", 1.6f).let { if (it.isFinite()) it.coerceIn(0.5f, 3.5f) else 1.6f }
+        rumbleStrength = prefs.getFloat("rumble_strength", 1.0f)
+            .let { if (it.isFinite()) it.coerceIn(0f, 1f) else 1.0f }
+        gyroBiasX = prefs.getFloat("gyro_bias_x", 0f).let { if (it.isFinite()) it else 0f }
+        gyroBiasY = prefs.getFloat("gyro_bias_y", 0f).let { if (it.isFinite()) it else 0f }
         gyroTarget = GyroTarget.entries.getOrElse(prefs.getInt("gyro_target", 0)) { GyroTarget.OFF }
     }
 
@@ -184,7 +254,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         root.addView(pad, FrameLayout.LayoutParams(-1, -1))
 
         // Compact pill sitting cleanly in the gap between LB and Guide
-        connectPill = makePillButton("Pair / Connect") {
+        connectPill = makePillButton("Connect") {
             if (connected) showConnectedMenu() else showConnectDialog()
         }
         val leftParams = FrameLayout.LayoutParams(-2, dp(32)).apply {
@@ -195,7 +265,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         root.addView(connectPill, leftParams)
 
         // Compact Settings pill sitting in the gap between Guide and RB
-        settingsPill = makePillButton("Pad Settings") { showSettingsDialog() }
+        settingsPill = makePillButton("Settings") { showSettingsDialog() }
         val rightParams = FrameLayout.LayoutParams(-2, dp(32)).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             topMargin = dp(8)
@@ -209,8 +279,8 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             gravity = Gravity.CENTER
             visibility = View.GONE
             background = GradientDrawable().apply {
-                setColor(0xdd0b1622.toInt())
-                setStroke(dp(1), 0xff1be0ff.toInt())
+                setColor(0xdd211c2b.toInt())
+                setStroke(dp(1), 0xffc2a5ff.toInt())
                 cornerRadius = dp(14).toFloat()
             }
             setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -227,43 +297,85 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             topMargin = dp(48)
         })
 
+        bindTouchHaptics(root)
         return root
     }
 
-    private fun makePillButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+    private fun makePillButton(label: String, onClick: () -> Unit): MaterialButton = MaterialButton(this).apply {
         text = label
         isAllCaps = false
         textSize = 11f
         maxWidth = dp(106)
         setSingleLine(true)
         ellipsize = android.text.TextUtils.TruncateAt.END
-        setTextColor(0xffd7edf4.toInt())
+        setTextColor(0xffeadbff.toInt())
         setPadding(dp(10), 0, dp(10), 0)
-        minHeight = 0
-        minimumHeight = 0
+        minHeight = dp(32)
+        minimumHeight = dp(32)
         minWidth = 0
         minimumWidth = 0
-        background = GradientDrawable().apply {
-            setColor(0xcc091521.toInt())
-            setStroke(dp(1), 0xff1b5f78.toInt())
-            cornerRadius = dp(16).toFloat()
-        }
+        insetTop = 0
+        insetBottom = 0
+        insetLeft = 0
+        insetRight = 0
+        backgroundTintList = android.content.res.ColorStateList.valueOf(0xcc15121b.toInt())
+        strokeColor = android.content.res.ColorStateList.valueOf(0xff5b4677.toInt())
+        strokeWidth = dp(1)
+        cornerRadius = dp(16)
         setOnClickListener { onClick() }
     }
 
-    private fun makeSmallAction(label: String, onClick: () -> Unit): Button = Button(this).apply {
+    private fun makeSmallAction(label: String, onClick: () -> Unit): MaterialButton = MaterialButton(this).apply {
         text = label
         isAllCaps = false
         textSize = 12f
         setTextColor(Color.WHITE)
-        setPadding(dp(10), dp(4), dp(10), dp(4))
+        minHeight = dp(36)
+        insetTop = 0
+        insetBottom = 0
+        setPadding(dp(10), 0, dp(10), 0)
         setOnClickListener { onClick() }
+    }
+
+    private fun bindTouchHaptics(view: View) {
+        if (view !is Slider && view !is EditText && view !is ScrollView &&
+            view !is NestedScrollView && view.isClickable
+        ) {
+            view.setOnTouchListener { target, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> if (target.isEnabled) {
+                        target.animate().cancel()
+                        target.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90L).start()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        target.animate().cancel()
+                        target.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                        if (event.actionMasked == MotionEvent.ACTION_UP && target.isEnabled && touchHapticsEnabled) {
+                            target.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        }
+                    }
+                }
+                false
+            }
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) bindTouchHaptics(view.getChildAt(index))
+        }
+    }
+
+    private fun MaterialAlertDialogBuilder.showWithTouchHaptics(): AlertDialog {
+        val dialog = create()
+        dialog.setOnShowListener {
+            dialog.window?.decorView?.let(::bindTouchHaptics)
+        }
+        dialog.show()
+        return dialog
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun showConnectedMenu() {
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Connected to PC")
             .setItems(arrayOf("Pad Settings (Gyro, Haptics, Layout)", "Test Vibration", "Disconnect")) { _, which ->
                 when (which) {
@@ -273,116 +385,167 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 }
             }
             .setNegativeButton("Close", null)
-            .show()
+            .showWithTouchHaptics()
     }
 
     private fun showConnectDialog() {
         connectDialog?.dismiss()
-        val layout = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(10))
+            setPadding(dp(20), dp(8), dp(20), dp(8))
         }
 
         val discoveryRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(10))
         }
         val spinner = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
             isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.controlon_primary))
         }
         val statusLabel = TextView(this).apply {
-            text = "Searching local Wi-Fi for PCs…"
-            setTextColor(0xffc9dce2.toInt())
-            textSize = 13f
-            setPadding(dp(8), 0, 0, 0)
+            text = "Searching your Wi-Fi…"
+            setTextColor(getColor(R.color.controlon_secondary))
+            textSize = 14f
+            setPadding(dp(10), 0, 0, 0)
         }
         discoveryRow.addView(spinner)
-        discoveryRow.addView(statusLabel)
-        layout.addView(discoveryRow)
+        discoveryRow.addView(statusLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(discoveryRow)
 
         val discoveredContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        layout.addView(discoveredContainer)
+        content.addView(discoveredContainer)
 
-        val scanBtn = Button(this).apply {
-            text = "Scan QR Code on PC (Backup)"
+        val scanBtn = MaterialButton(this).apply {
+            text = "Scan QR code"
             isAllCaps = false
             textSize = 14f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(0xff135c63.toInt())
-                cornerRadius = dp(10).toFloat()
-            }
+            setTextColor(getColor(R.color.controlon_on_primary))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.controlon_primary))
+            cornerRadius = dp(14)
+            minHeight = dp(48)
+            insetTop = 0
+            insetBottom = 0
+            insetLeft = 0
+            insetRight = 0
             setOnClickListener {
                 connectDialog?.dismiss()
                 launchQrScanner()
             }
         }
-        layout.addView(scanBtn, LinearLayout.LayoutParams(-1, dp(42)).apply {
-            topMargin = dp(6)
-            bottomMargin = dp(8)
+        content.addView(scanBtn, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(6)
         })
 
-        val manualToggle = TextView(this).apply {
-            text = "▸ Enter IP / code manually"
-            setTextColor(0xff8ee9ff.toInt())
+        val manualToggle = MaterialButton(this).apply {
+            text = "Enter IP or pairing code"
+            isAllCaps = false
             textSize = 13f
-            setPadding(0, dp(4), 0, dp(6))
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setTextColor(getColor(R.color.controlon_primary))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.TRANSPARENT)
+            minHeight = dp(44)
+            insetTop = 0
+            insetBottom = 0
+            insetLeft = 0
+            insetRight = 0
         }
         val manualBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
         val manualHost = EditText(this).apply {
-            hint = "PC IP:Port (e.g. 192.168.1.20:39137)"
+            hint = "PC address (port ${ControllerClient.PORT})"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine()
             setText(pairingStore.lastHost().substringBefore(','))
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xff7d959e.toInt())
+            setTextColor(getColor(R.color.controlon_on_surface))
+            setHintTextColor(getColor(R.color.controlon_secondary))
         }
         val manualCode = EditText(this).apply {
-            hint = "Optional pair code (if not scanning QR)"
+            hint = "Pairing code (optional)"
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine()
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xff7d959e.toInt())
+            setTextColor(getColor(R.color.controlon_on_surface))
+            setHintTextColor(getColor(R.color.controlon_secondary))
             if (pairingStore.deviceSecret() != null) visibility = View.GONE
         }
-        manualBox.addView(manualHost)
-        manualBox.addView(manualCode)
+        val manualConnect = MaterialButton(this).apply {
+            text = "Connect"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(getColor(R.color.controlon_on_primary))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.controlon_primary))
+            cornerRadius = dp(14)
+            minHeight = dp(48)
+            insetTop = 0
+            insetBottom = 0
+            insetLeft = 0
+            insetRight = 0
+            setOnClickListener {
+                val host = manualHost.text.toString().trim()
+                if (host.isBlank()) {
+                    manualHost.error = "Enter a PC address"
+                    manualHost.requestFocus()
+                    return@setOnClickListener
+                }
+                manualHost.error = null
+                pairingStore.saveLastHost(host)
+                startConnect(host, manualCode.text.toString().trim())
+                connectDialog?.dismiss()
+            }
+        }
+        manualBox.addView(manualHost, LinearLayout.LayoutParams(-1, -2))
+        manualBox.addView(manualCode, LinearLayout.LayoutParams(-1, -2))
+        manualBox.addView(manualConnect, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            topMargin = dp(8)
+        })
         manualToggle.setOnClickListener {
             val open = manualBox.visibility != View.VISIBLE
             manualBox.visibility = if (open) View.VISIBLE else View.GONE
-            manualToggle.text = if (open) "▾ Hide manual IP / code" else "▸ Enter IP / code manually"
+            manualToggle.text = if (open) "Hide manual entry" else "Use IP address"
         }
-        layout.addView(manualToggle)
-        layout.addView(manualBox)
-
-        val builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Connect to PC")
-            .setView(layout)
-            .setPositiveButton("Connect") { _, _ ->
-                val host = manualHost.text.toString().trim()
-                val code = manualCode.text.toString().trim()
-                if (host.isNotBlank()) {
-                    pairingStore.saveLastHost(host)
-                    startConnect(host, code)
-                }
-            }
-            .setNegativeButton("Close", null)
+        content.addView(manualToggle)
+        content.addView(manualBox)
 
         if (pairingStore.deviceSecret() != null) {
-            builder.setNeutralButton("Reset Pairing") { _, _ ->
-                pairingStore.clearDeviceSecret()
-                connectPill.text = "Pair / Connect"
-                showConnectDialog()
+            val resetPairing = MaterialButton(this).apply {
+                text = "Reset saved pairing"
+                isAllCaps = false
+                textSize = 13f
+                setTextColor(getColor(R.color.controlon_secondary))
+                backgroundTintList = android.content.res.ColorStateList.valueOf(Color.TRANSPARENT)
+                minHeight = dp(40)
+                insetTop = 0
+                insetBottom = 0
+                insetLeft = 0
+                insetRight = 0
+                setOnClickListener {
+                    pairingStore.clearDeviceSecret()
+                    connectPill.text = "Connect"
+                    showConnectDialog()
+                }
             }
+            manualBox.addView(resetPairing, LinearLayout.LayoutParams(-1, dp(40)))
         }
+
+        val shorterScreenDimension = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        val scrollView = BoundedScrollView(this, (shorterScreenDimension * 0.5f).toInt()).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(content, FrameLayout.LayoutParams(-1, -2))
+        }
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle("Connect to PC")
+            .setView(scrollView)
+            .setNegativeButton("Close", null)
 
         val dialog = builder.create()
         connectDialog = dialog
         dialog.show()
+        dialog.window?.decorView?.let(::bindTouchHaptics)
 
         // Run background UDP LAN discovery so local PCs appear at the top in 1 tap
         Thread {
@@ -393,27 +556,29 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 statusLabel.setPadding(0, 0, 0, 0)
                 discoveredContainer.removeAllViews()
                 if (hosts.isEmpty()) {
-                    statusLabel.text = "No PC found on Wi-Fi. Scan QR or enter IP below."
+                    statusLabel.text = "No PC found. Scan QR or use an IP address."
                     return@post
                 }
-                statusLabel.text = "Tap a PC on your local Wi-Fi:"
+                statusLabel.text = "Select a PC to connect or pair:"
                 for (host in hosts) {
                     val ready = host.paired && pairingStore.deviceSecret() != null
-                    val btn = Button(this).apply {
-                        text = if (ready) {
-                            "${host.name} (${host.primaryEndpoint})\nTap to connect"
-                        } else {
-                            "${host.name} (${host.primaryEndpoint})\nTap to scan QR & pair"
-                        }
+                    val btn = MaterialButton(this).apply {
+                        text = "${host.name}\n${host.primaryEndpoint} · ${if (ready) "Paired" else "Pair with QR"}"
                         isAllCaps = false
-                        textSize = 14f
-                        setTextColor(if (ready) 0xffffffff.toInt() else 0xff9cf2ff.toInt())
-                        setPadding(dp(14), dp(10), dp(14), dp(10))
-                        background = GradientDrawable().apply {
-                            setColor(if (ready) 0xff137a63.toInt() else 0xff102636.toInt())
-                            setStroke(dp(1), if (ready) 0xff2ce8b5.toInt() else 0xff1b5f78.toInt())
-                            cornerRadius = dp(10).toFloat()
-                        }
+                        textSize = 13f
+                        maxLines = 2
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setTextColor(getColor(R.color.controlon_on_surface))
+                        setPadding(dp(14), dp(8), dp(14), dp(8))
+                        backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.controlon_surface))
+                        strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.controlon_primary))
+                        strokeWidth = dp(1)
+                        cornerRadius = dp(14)
+                        minHeight = dp(56)
+                        insetTop = 0
+                        insetBottom = 0
+                        insetLeft = 0
+                        insetRight = 0
                         setOnClickListener {
                             val joined = host.endpoints.joinToString(",")
                             pairingStore.saveLastHost(joined)
@@ -425,161 +590,413 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                             }
                         }
                     }
+                    bindTouchHaptics(btn)
                     discoveredContainer.addView(btn, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                 }
             }
         }.start()
     }
 
+    private class BoundedScrollView(context: Context, private val maxHeightPx: Int) : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val parentHeight = View.MeasureSpec.getSize(heightMeasureSpec)
+            val availableHeight = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED) {
+                maxHeightPx
+            } else {
+                minOf(maxHeightPx, parentHeight)
+            }
+            val cappedHeightSpec = View.MeasureSpec.makeMeasureSpec(availableHeight, View.MeasureSpec.AT_MOST)
+            super.onMeasure(widthMeasureSpec, cappedHeightSpec)
+        }
+    }
+
     private fun showSettingsDialog() {
         val prefs = getPreferences(Context.MODE_PRIVATE)
-        val layout = LinearLayout(this).apply {
+        val sheet = BottomSheetDialog(this)
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(8))
+            setPadding(dp(20), dp(16), dp(20), dp(12))
         }
 
-        val rumbleCb = CheckBox(this).apply {
-            text = "Game vibration (rumble)"
-            isChecked = rumbleEnabled
-            setTextColor(Color.WHITE)
+        content.addView(TextView(this).apply {
+            text = "Controller settings"
+            textSize = 22f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.controlon_on_surface))
+        })
+        content.addView(TextView(this).apply {
+            text = "Tune your controls, motion, and feedback."
+            textSize = 13f
+            setTextColor(getColor(R.color.controlon_secondary))
+            setPadding(0, dp(4), 0, dp(12))
+        })
+
+        addSettingsSection(content, "FEEDBACK")
+        addSettingsSwitch(
+            content,
+            "Game rumble",
+            "Use phone vibration for in-game feedback.",
+            rumbleEnabled,
+        ) { enabled ->
+            rumbleEnabled = enabled
+            prefs.edit().putBoolean("haptics", enabled).apply()
+            if (!enabled) stopRumble()
         }
-        val touchCb = CheckBox(this).apply {
-            text = "Button press tactile tick"
-            isChecked = touchHapticsEnabled
-            setTextColor(Color.WHITE)
+        addSettingsSwitch(
+            content,
+            "Touch haptics",
+            "Light taps for menus, controls, sliders, and gyro movement.",
+            touchHapticsEnabled,
+        ) { enabled ->
+            touchHapticsEnabled = enabled
+            pad.gyroHapticsEnabled = enabled
+            prefs.edit().putBoolean("touch_haptics", enabled).apply()
         }
-        val floatCb = CheckBox(this).apply {
-            text = "Floating stick center (starts where thumb lands)"
-            isChecked = pad.floatingStick
-            setTextColor(Color.WHITE)
+        addSettingsSwitch(
+            content,
+            "Floating sticks",
+            "Place each stick where your thumb first lands.",
+            pad.floatingStick,
+        ) { enabled ->
+            pad.floatingStick = enabled
+            prefs.edit().putBoolean("floating_stick", enabled).apply()
         }
-        val gyroLabel = TextView(this).apply {
-            text = "Gyroscope: ${gyroTargetLabel(gyroTarget)}"
-            setTextColor(0xff8ee9ff.toInt())
-            setPadding(0, dp(8), 0, dp(4))
-        }
-        val gyroBtn = Button(this).apply {
-            text = "Switch Gyro Mode"
+
+        addSettingsSection(content, "MOTION")
+        var gyroCenterButton: MaterialButton? = null
+        val gyroModeButton = MaterialButton(this).apply {
+            text = "Gyroscope · ${gyroTargetLabel(gyroTarget)}"
             isAllCaps = false
             setOnClickListener {
-                gyroTarget = GyroTarget.entries[(gyroTarget.ordinal + 1) % GyroTarget.entries.size]
-                gyroLabel.text = "Gyroscope: ${gyroTargetLabel(gyroTarget)}"
-                pad.gyroTarget = gyroTarget
-                prefs.edit().putInt("gyro_target", gyroTarget.ordinal).apply()
-                updateGyroRegistration()
+                val labels = arrayOf(
+                    "Off",
+                    "Gyro aim · Right Stick${if (gyroSensor == null) " · unavailable" else ""}",
+                    "Tilt steering · Left Stick${if (rotationSensor == null) " · unavailable" else ""}",
+                )
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("Gyroscope mode")
+                    .setSingleChoiceItems(labels, gyroTarget.ordinal) { dialog, which ->
+                        val next = GyroTarget.entries[which]
+                        val available = when (next) {
+                            GyroTarget.OFF -> true
+                            GyroTarget.RIGHT_STICK -> gyroSensor != null
+                            GyroTarget.LEFT_STICK -> rotationSensor != null
+                        }
+                        if (!available) {
+                            Toast.makeText(this@MainActivity, "This phone does not provide that motion sensor.", Toast.LENGTH_LONG).show()
+                        } else {
+                            gyroTarget = next
+                            pad.gyroTarget = next
+                            prefs.edit().putInt("gyro_target", next.ordinal).apply()
+                            updateGyroRegistration()
+                            text = "Gyroscope · ${gyroTargetLabel(gyroTarget)}"
+                            gyroCenterButton?.text = when (gyroTarget) {
+                                GyroTarget.OFF -> "Choose a gyro mode to calibrate"
+                                GyroTarget.RIGHT_STICK -> "Calibrate gyro aim"
+                                GyroTarget.LEFT_STICK -> "Recenter tilt steering"
+                            }
+                            dialog.dismiss()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .showWithTouchHaptics()
             }
         }
-        val recenterGyroBtn = Button(this).apply {
-            text = "Recenter Tilt Steering"
+        content.addView(gyroModeButton, matchWidth())
+        content.addView(TextView(this).apply {
+            text = "Motion sensors: ${if (gyroSensor != null) "gyro aim" else "no gyro"} · ${if (rotationSensor != null) "tilt steering" else "no rotation sensor"}"
+            textSize = 11f
+            setTextColor(getColor(R.color.controlon_secondary))
+            setPadding(dp(2), dp(2), dp(2), dp(4))
+        })
+
+        addSliderSetting(
+            content,
+            "Gyro sensitivity",
+            gyroSensitivity,
+            0.5f,
+            3.5f,
+            0.1f,
+            { value -> "${formatSetting(value)}×" },
+            "gyro_sens",
+        ) { value -> gyroSensitivity = value }
+
+        val gyroCenterAction = MaterialButton(this).apply {
+            text = when (gyroTarget) {
+                GyroTarget.OFF -> "Choose a gyro mode to calibrate"
+                GyroTarget.RIGHT_STICK -> "Calibrate gyro aim"
+                GyroTarget.LEFT_STICK -> "Recenter tilt steering"
+            }
             isAllCaps = false
             setOnClickListener {
-                steeringCenter = null
-                filteredGyroX = 0f
-                filteredGyroY = 0f
-                pad.setGyroOffset(0f, 0f)
+                when (gyroTarget) {
+                    GyroTarget.OFF -> Toast.makeText(this@MainActivity, "Choose a gyroscope mode first.", Toast.LENGTH_SHORT).show()
+                    GyroTarget.RIGHT_STICK -> beginGyroCalibration()
+                    GyroTarget.LEFT_STICK -> {
+                        steeringCenter = null
+                        filteredGyroX = 0f
+                        filteredGyroY = 0f
+                        pad.setGyroOffset(0f, 0f)
+                        Toast.makeText(this@MainActivity, "Hold the phone in a neutral position.", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
+        gyroCenterButton = gyroCenterAction
+        content.addView(gyroCenterAction, matchWidth())
 
-        val dzLabel = TextView(this).apply {
-            text = "Stick deadzone: ${(pad.deadzone * 100).toInt()}%"
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(8), 0, 0)
-        }
-        val dzSeek = SeekBar(this).apply {
-            max = 15
-            progress = (pad.deadzone * 100).toInt()
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    pad.deadzone = p / 100f
-                    dzLabel.text = "Stick deadzone: $p%"
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    prefs.edit().putFloat("deadzone", pad.deadzone).apply()
-                }
-            })
-        }
+        addSettingsSection(content, "CONTROLS")
+        addSliderSetting(
+            content,
+            "Stick deadzone",
+            pad.deadzone,
+            0f,
+            0.15f,
+            0.01f,
+            { value -> "${(value * 100).toInt()}%" },
+            "deadzone",
+        ) { value -> pad.deadzone = value }
 
-        val gyroSensLabel = TextView(this).apply {
-            text = "Gyro sensitivity: ${"%.1f".format(gyroSensitivity)}x"
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(8), 0, 0)
-        }
-        val gyroSensSeek = SeekBar(this).apply {
-            max = 30
-            progress = ((gyroSensitivity - 0.5f) * 10f).toInt().coerceIn(0, 30)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    gyroSensitivity = 0.5f + p / 10f
-                    gyroSensLabel.text = "Gyro sensitivity: ${"%.1f".format(gyroSensitivity)}x"
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    prefs.edit().putFloat("gyro_sens", gyroSensitivity).apply()
-                }
-            })
-        }
+        addSliderSetting(
+            content,
+            "Stick response",
+            pad.stickCurve,
+            0.6f,
+            2.0f,
+            0.1f,
+            { value -> "${formatSetting(value)}×" },
+            "curve",
+        ) { value -> pad.stickCurve = value }
 
+        addSliderSetting(
+            content,
+            "Rumble strength",
+            rumbleStrength,
+            0f,
+            1f,
+            0.05f,
+            { value -> "${(value * 100).toInt()}%" },
+            "rumble_strength",
+        ) { value -> rumbleStrength = value }
+
+        val centerButton = MaterialButton(this).apply {
+            text = "Reset controller layout"
+            isAllCaps = false
+            setOnClickListener {
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("Reset controller layout?")
+                    .setMessage("All control positions and sizes will return to their defaults.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Reset") { _, _ ->
+                        pad.resetCustomLayout()
+                        Toast.makeText(this@MainActivity, "Controller layout reset.", Toast.LENGTH_SHORT).show()
+                    }
+                    .showWithTouchHaptics()
+            }
+        }
+        content.addView(centerButton, matchWidth())
         val slotLabel = TextView(this).apply {
-            text = "Preferred Player Slot: ${slotPrefLabel(pairingStore.preferredSlot())}"
-            setTextColor(0xff8ee9ff.toInt())
-            setPadding(0, dp(8), 0, dp(4))
+            text = "Preferred player slot · ${slotPrefLabel(pairingStore.preferredSlot())}"
+            textSize = 13f
+            setTextColor(getColor(R.color.controlon_on_surface))
         }
-        val slotBtn = Button(this).apply {
-            text = "Cycle Player Slot (Auto / P1–P4)"
+        val slotBtn = MaterialButton(this).apply {
+            text = "Choose player slot"
             isAllCaps = false
             setOnClickListener {
-                val next = if (pairingStore.preferredSlot() >= 3) -1 else pairingStore.preferredSlot() + 1
-                pairingStore.savePreferredSlot(next)
-                slotLabel.text = "Preferred Player Slot: ${slotPrefLabel(next)}"
+                val options = arrayOf("Automatic", "Player 1", "Player 2", "Player 3", "Player 4")
+                val selected = (pairingStore.preferredSlot() + 1).coerceIn(0, 4)
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("Preferred player slot")
+                    .setSingleChoiceItems(options, selected) { dialog, which ->
+                        val slot = which - 1
+                        pairingStore.savePreferredSlot(slot)
+                        slotLabel.text = "Preferred player slot · ${slotPrefLabel(slot)}"
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .showWithTouchHaptics()
             }
         }
+        content.addView(slotLabel, matchWidth())
+        content.addView(slotBtn, matchWidth())
 
-        val editBtn = Button(this).apply {
-            text = "Customize / Move Controls"
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val vibrationButton = MaterialButton(this).apply {
+            text = "Test vibration"
             isAllCaps = false
+            setOnClickListener { testRumble() }
         }
-
-        layout.addView(rumbleCb)
-        layout.addView(touchCb)
-        layout.addView(floatCb)
-        layout.addView(slotLabel)
-        layout.addView(slotBtn)
-        layout.addView(gyroLabel)
-        layout.addView(gyroBtn)
-        layout.addView(recenterGyroBtn)
-        layout.addView(dzLabel)
-        layout.addView(dzSeek)
-        layout.addView(gyroSensLabel)
-        layout.addView(gyroSensSeek)
-        layout.addView(editBtn)
-
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(layout)
-        }
-
-        val dlg = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Gamepad Settings")
-            .setView(scroll)
-            .setPositiveButton("Save") { _, _ ->
-                rumbleEnabled = rumbleCb.isChecked
-                touchHapticsEnabled = touchCb.isChecked
-                pad.floatingStick = floatCb.isChecked
-                prefs.edit()
-                    .putBoolean("haptics", rumbleEnabled)
-                    .putBoolean("touch_haptics", touchHapticsEnabled)
-                    .putBoolean("floating_stick", pad.floatingStick)
-                    .apply()
-                if (!rumbleEnabled) stopRumble()
+        val layoutButton = MaterialButton(this).apply {
+            text = "Edit layout"
+            isAllCaps = false
+            setOnClickListener {
+                sheet.dismiss()
+                pad.editLayoutMode = true
+                editBar.visibility = View.VISIBLE
             }
-            .show()
-
-        editBtn.setOnClickListener {
-            dlg.dismiss()
-            pad.editLayoutMode = true
-            editBar.visibility = View.VISIBLE
         }
+        actionRow.addView(vibrationButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+        actionRow.addView(layoutButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+        content.addView(actionRow, matchWidth())
+
+        addSettingsSection(content, "APP")
+        content.addView(TextView(this).apply {
+            text = "ControlON v${BuildConfig.VERSION_NAME}"
+            textSize = 12f
+            setTextColor(getColor(R.color.controlon_secondary))
+            setPadding(0, dp(2), 0, dp(8))
+        })
+        val updateButton = MaterialButton(this).apply {
+            text = "Check for updates"
+            isAllCaps = false
+            setOnClickListener { checkForAppUpdate(showUpToDate = true) }
+        }
+        content.addView(updateButton, matchWidth())
+
+        val scroll = NestedScrollView(this).apply {
+            isFillViewport = false
+            addView(content)
+        }
+        val shorterScreenDimension = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        val sheetHeight = minOf(
+            dp(620),
+            (shorterScreenDimension * 0.75f).toInt() - dp(72),
+        ).coerceAtLeast(dp(180))
+        val doneButton = MaterialButton(this).apply {
+            text = "Done"
+            isAllCaps = false
+            setOnClickListener { sheet.dismiss() }
+        }
+        val sheetLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(-1, sheetHeight))
+            addView(doneButton, LinearLayout.LayoutParams(-1, dp(48)).apply {
+                setMargins(dp(20), dp(4), dp(20), dp(12))
+            })
+        }
+        sheet.setContentView(sheetLayout)
+        sheet.setOnShowListener {
+            sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            scroll.postDelayed({ scroll.scrollTo(0, 0) }, 300L)
+            sheet.window?.decorView?.let(::bindTouchHaptics)
+        }
+        sheet.show()
+    }
+
+    private fun addSettingsSection(layout: LinearLayout, title: String) {
+        layout.addView(TextView(this).apply {
+            text = title
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.controlon_secondary))
+            letterSpacing = 0.08f
+            setPadding(dp(2), dp(12), 0, dp(5))
+        }, matchWidth())
+    }
+
+    private fun addSettingsSwitch(
+        layout: LinearLayout,
+        title: String,
+        summary: String,
+        checked: Boolean,
+        onChange: (Boolean) -> Unit,
+    ): MaterialSwitch {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(9), dp(10), dp(9))
+            background = GradientDrawable().apply {
+                setColor(getColor(R.color.controlon_surface))
+                cornerRadius = dp(16).toFloat()
+            }
+        }
+        val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        copy.addView(TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTextColor(getColor(R.color.controlon_on_surface))
+        })
+        copy.addView(TextView(this).apply {
+            text = summary
+            textSize = 11f
+            setTextColor(getColor(R.color.controlon_secondary))
+            setPadding(0, dp(2), 0, 0)
+        })
+        val toggle = MaterialSwitch(this).apply {
+            isChecked = checked
+            contentDescription = title
+            setOnCheckedChangeListener { _, enabled -> onChange(enabled) }
+        }
+        row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        layout.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        return toggle
+    }
+
+    private fun addSliderSetting(
+        layout: LinearLayout,
+        title: String,
+        value: Float,
+        min: Float,
+        max: Float,
+        step: Float,
+        format: (Float) -> String,
+        preferenceKey: String,
+        onChange: (Float) -> Unit,
+    ): Slider {
+        val label = TextView(this).apply {
+            text = "$title · ${format(value)}"
+            textSize = 13f
+            setTextColor(getColor(R.color.controlon_on_surface))
+            setPadding(dp(2), dp(8), 0, 0)
+        }
+        val slider = Slider(this).apply {
+            valueFrom = min
+            valueTo = max
+            stepSize = step
+            this.value = value.coerceIn(min, max)
+            var lastHapticAt = 0L
+            addOnChangeListener { _, next, fromUser ->
+                if (fromUser) {
+                    onChange(next)
+                    label.text = "$title · ${format(next)}"
+                    getPreferences(Context.MODE_PRIVATE).edit().putFloat(preferenceKey, next).apply()
+                    val now = SystemClock.elapsedRealtime()
+                    if (touchHapticsEnabled && now - lastHapticAt >= 72L) {
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        lastHapticAt = now
+                    }
+                }
+            }
+        }
+        layout.addView(label, matchWidth())
+        layout.addView(slider, LinearLayout.LayoutParams(-1, dp(44)).apply {
+            bottomMargin = dp(4)
+        })
+        return slider
+    }
+
+    private fun matchWidth() = LinearLayout.LayoutParams(-1, -2)
+
+    private fun formatSetting(value: Float) = String.format(java.util.Locale.ROOT, "%.1f", value)
+
+    private fun beginGyroCalibration() {
+        if (gyroSensor == null) {
+            Toast.makeText(this, "This phone does not provide a gyroscope.", Toast.LENGTH_LONG).show()
+            return
+        }
+        uiHandler.removeCallbacks(finishGyroCalibration)
+        gyroCalibrationSamples = 0
+        gyroCalibrationSumX = 0.0
+        gyroCalibrationSumY = 0.0
+        gyroCalibrationActive = true
+        updateGyroRegistration()
+        Toast.makeText(this, "Keep the phone still while gyro aim calibrates.", Toast.LENGTH_LONG).show()
+        uiHandler.postDelayed(finishGyroCalibration, 900L)
     }
 
     private fun slotPrefLabel(slot: Int): String = if (slot in 0..3) "Player ${slot + 1}" else "Auto"
@@ -591,12 +1008,36 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     }
 
     private fun launchQrScanner() {
+        if (scanningQr) return
         scanningQr = true
-        qrScanner.launch(ScanOptions()
-            .setDesiredBarcodeFormats(listOf(ScanOptions.QR_CODE))
-            .setPrompt("Scan the QR code on your PC")
-            .setOrientationLocked(false)
-            .setBeepEnabled(false))
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { barcode ->
+                val contents = barcode.rawValue
+                if (contents.isNullOrBlank()) {
+                    showQrScannerError("The scanner returned no QR content.")
+                } else {
+                    connectFromQr(contents)
+                }
+            }
+            .addOnFailureListener { error ->
+                showQrScannerError(error.localizedMessage ?: error.javaClass.simpleName)
+            }
+            .addOnCompleteListener {
+                scanningQr = false
+            }
+    }
+
+    private fun showQrScannerError(detail: String) {
+        if (isFinishing) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("QR scanner unavailable")
+            .setMessage("Google Play services could not scan the code: $detail\n\nYou can still pair manually.")
+            .setPositiveButton("Manual pairing") { _, _ -> showConnectDialog() }
+            .setNegativeButton("Cancel", null)
+            .showWithTouchHaptics()
     }
 
     private fun connectFromQr(contents: String) {
@@ -641,6 +1082,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     override fun onWelcome(slot: Int, paired: Boolean) = runOnUiThread {
         connected = true
+        pad.setConnected(true)
         connectDialog?.dismiss()
         connectPill.text = "P${slot + 1} · Live"
         updateGyroRegistration()
@@ -652,21 +1094,26 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     override fun onDisconnected(reason: String?) = runOnUiThread {
         connected = false
+        pad.setConnected(false)
         updateGyroRegistration()
         stopRumble()
         connectPill.text = if (reason.isNullOrBlank()) "Disconnected · Tap to connect" else reason.take(36)
         if (!reason.isNullOrBlank() && !isFinishing) {
-            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            MaterialAlertDialogBuilder(this)
                 .setTitle("Connection notice")
                 .setMessage(reason)
                 .setPositiveButton("Retry / Scan QR") { _, _ -> showConnectDialog() }
                 .setNegativeButton("OK", null)
-                .show()
+                .showWithTouchHaptics()
         }
     }
 
     private fun updateGyroRegistration() {
         val sm = sensorManager ?: return
+        if (gyroTarget != GyroTarget.RIGHT_STICK && gyroCalibrationActive) {
+            gyroCalibrationActive = false
+            uiHandler.removeCallbacks(finishGyroCalibration)
+        }
         sm.unregisterListener(this)
         steeringCenter = null
         filteredGyroX = 0f
@@ -677,7 +1124,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             GyroTarget.LEFT_STICK -> rotationSensor
             GyroTarget.RIGHT_STICK -> gyroSensor
         }
-        if (connected && sensor != null) {
+        if ((connected || gyroCalibrationActive) && sensor != null) {
             sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
         } else {
             pad.setGyroOffset(0f, 0f)
@@ -685,15 +1132,17 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (gyroTarget == GyroTarget.OFF || !connected) return
+        if (gyroTarget == GyroTarget.OFF) return
         @Suppress("DEPRECATION")
         val rot = if (Build.VERSION.SDK_INT >= 30) display?.rotation else windowManager.defaultDisplay?.rotation
-        if (gyroTarget == GyroTarget.LEFT_STICK && event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+        val displayRotation = rot ?: android.view.Surface.ROTATION_0
+        if (gyroTarget == GyroTarget.LEFT_STICK && event.sensor.type == rotationSensor?.type) {
+            if (!connected) return
             val rotationMatrix = FloatArray(9)
             val screenMatrix = FloatArray(9)
             val orientation = FloatArray(3)
             SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-            when (rot ?: android.view.Surface.ROTATION_0) {
+            when (displayRotation) {
                 android.view.Surface.ROTATION_90 ->
                     SensorManager.remapCoordinateSystem(rotationMatrix, SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X, screenMatrix)
                 android.view.Surface.ROTATION_180 ->
@@ -704,40 +1153,58 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             }
             SensorManager.getOrientation(screenMatrix, orientation)
 
-            val pitch = orientation[1]
+            val roll = orientation[2]
             val center = steeringCenter
             if (center == null) {
-                steeringCenter = pitch
+                steeringCenter = roll
                 return
             }
-            val delta = atan2(sin(pitch - center), cos(pitch - center))
-            val deadzoneRadians = Math.toRadians(2.5).toFloat()
+            val delta = atan2(sin(roll - center), cos(roll - center))
+            val deadzoneRadians = Math.toRadians(1.5).toFloat()
             val rangeRadians = Math.toRadians((35f / gyroSensitivity.coerceAtLeast(0.5f)).toDouble()).toFloat()
             val magnitude = abs(delta)
             val steer = if (magnitude <= deadzoneRadians) 0f else {
-                (delta.signValue() * ((magnitude - deadzoneRadians) / (rangeRadians - deadzoneRadians))
-                    .coerceIn(0f, 1f))
+                val normalized = ((magnitude - deadzoneRadians) / (rangeRadians - deadzoneRadians))
+                    .coerceIn(0f, 1f)
+                delta.signValue() * normalized.pow(1.2f)
             }
             val smoothed = smoothGyro(steer, 0f, event.timestamp)
             pad.setGyroOffset(smoothed.first, 0f)
         } else if (gyroTarget == GyroTarget.RIGHT_STICK && event.sensor.type == Sensor.TYPE_GYROSCOPE) {
-            // Smooth the rate signal to remove sensor jitter without adding noticeable latency.
-            val flip = if (rot == android.view.Surface.ROTATION_270) -1f else 1f
+            if (gyroCalibrationActive) {
+                gyroCalibrationSumX += event.values[0]
+                gyroCalibrationSumY += event.values[1]
+                gyroCalibrationSamples++
+                return
+            }
+            if (!connected) return
             val gain = gyroSensitivity * 0.35f
             fun deadzoneGyro(v: Float): Float =
-                if (abs(v) < 0.035f) 0f else v - 0.035f * v.signValue()
-            val yaw = (-deadzoneGyro(event.values[0]) * flip * gain).coerceIn(-1f, 1f)
-            val pitch = (deadzoneGyro(event.values[1]) * flip * gain).coerceIn(-1f, 1f)
+                if (abs(v) < 0.025f) 0f else v - 0.025f * v.signValue()
+            val (screenX, screenY) = remapToScreenAxes(
+                event.values[0] - gyroBiasX,
+                event.values[1] - gyroBiasY,
+                displayRotation,
+            )
+            val yaw = (-deadzoneGyro(screenX) * gain).coerceIn(-1f, 1f)
+            val pitch = (deadzoneGyro(screenY) * gain).coerceIn(-1f, 1f)
             val smoothed = smoothGyro(yaw, pitch, event.timestamp)
             pad.setGyroOffset(smoothed.first, smoothed.second)
         }
+    }
+
+    private fun remapToScreenAxes(x: Float, y: Float, rotation: Int): Pair<Float, Float> = when (rotation) {
+        android.view.Surface.ROTATION_90 -> y to -x
+        android.view.Surface.ROTATION_180 -> -x to -y
+        android.view.Surface.ROTATION_270 -> -y to x
+        else -> x to y
     }
 
     private fun smoothGyro(x: Float, y: Float, timestamp: Long): Pair<Float, Float> {
         val elapsed = if (lastGyroTimestamp == 0L) 16_000_000L else
             (timestamp - lastGyroTimestamp).coerceIn(1_000_000L, 100_000_000L)
         lastGyroTimestamp = timestamp
-        val alpha = elapsed.toFloat() / (45_000_000L + elapsed).toFloat()
+        val alpha = elapsed.toFloat() / (32_000_000L + elapsed).toFloat()
         filteredGyroX += (x - filteredGyroX) * alpha
         filteredGyroY += (y - filteredGyroY) * alpha
         return filteredGyroX to filteredGyroY
@@ -764,7 +1231,11 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         // Boost curve so medium game rumble drives phone motors strongly, up to max 255
         val boosted = Math.pow(rawStrength, 0.45)
         val strength = (boosted * rumbleStrength).coerceIn(0.0, 1.0)
-        val amplitude = (160 + strength * 95).toInt().coerceIn(160, 255)
+        val amplitude = (strength * 255).toInt().coerceIn(0, 255)
+        if (amplitude == 0) {
+            stopRumble()
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         if (now - lastRumbleAt < 65L && abs(amplitude - lastRumbleAmp) < 40) {
             uiHandler.postDelayed(rumbleAutoStop, 450L)
@@ -773,22 +1244,32 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         lastRumbleAt = now
         lastRumbleAmp = amplitude
         val motor = vibrator()
+        val duration = (250L * strength).toLong().coerceIn(20L, 250L)
         val effect = if (motor.hasAmplitudeControl()) {
-            VibrationEffect.createOneShot(250L, amplitude)
+            VibrationEffect.createOneShot(duration, amplitude)
         } else {
-            VibrationEffect.createWaveform(longArrayOf(0, 250), intArrayOf(0, 255), -1)
+            VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE)
         }
         vibrateEffect(effect)
-        uiHandler.postDelayed(rumbleAutoStop, 450L)
+        uiHandler.postDelayed(rumbleAutoStop, duration + 200L)
     }
 
     private fun testRumble() {
         val motor = vibrator()
-        if (!motor.hasVibrator()) return
+        if (!motor.hasVibrator()) {
+            Toast.makeText(this, "This phone does not support vibration.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (rumbleStrength <= 0f) {
+            Toast.makeText(this, "Increase rumble strength to test vibration.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val amplitude = (rumbleStrength * 255).toInt().coerceIn(1, 255)
+        val duration = (300L * rumbleStrength).toLong().coerceIn(20L, 300L)
         val effect = if (motor.hasAmplitudeControl()) {
-            VibrationEffect.createOneShot(300L, 255)
+            VibrationEffect.createOneShot(duration, amplitude)
         } else {
-            VibrationEffect.createOneShot(300L, VibrationEffect.DEFAULT_AMPLITUDE)
+            VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE)
         }
         vibrateEffect(effect)
     }
@@ -796,11 +1277,9 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private fun triggerTouchTick(isDrag: Boolean = false) {
         val motor = vibrator()
         if (!motor.hasVibrator()) return
-        val duration = if (isDrag) 12L else 20L
+        val duration = if (isDrag) 8L else 16L
         val amp = if (motor.hasAmplitudeControl()) {
-            val base = if (isDrag) 160 else 190
-            val span = if (isDrag) 95 else 65
-            (base + span * rumbleStrength).toInt().coerceIn(base, 255)
+            if (isDrag) 100 else 180
         } else {
             VibrationEffect.DEFAULT_AMPLITUDE
         }
@@ -812,7 +1291,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         if (!motor.hasVibrator()) return
         if (Build.VERSION.SDK_INT >= 33) {
             val attrs = VibrationAttributes.Builder()
-                .setUsage(VibrationAttributes.USAGE_ALARM)
+                .setUsage(VibrationAttributes.USAGE_TOUCH)
                 .build()
             motor.vibrate(effect, attrs)
         } else {
@@ -847,6 +1326,9 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     }
 
     override fun onStop() {
+        uiHandler.removeCallbacks(finishGyroCalibration)
+        gyroCalibrationActive = false
+        sensorManager?.unregisterListener(this)
         if (!scanningQr) {
             client.disconnect()
             stopRumble()

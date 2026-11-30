@@ -296,11 +296,15 @@ impl BridgeClient {
             return (error.clone(), false, state.elevated);
         }
         if state.starting {
-            return ("Waiting for Windows driver permission…".into(), false, state.elevated);
+            return (
+                "Waiting for Windows driver permission…".into(),
+                false,
+                state.elevated,
+            );
         }
         if !state.ready {
             if is_process_elevated() {
-                return ("Starting HID bridge…".into(), false, true);
+                return ("Starting ViGEm host…".into(), false, true);
             }
             return (
                 "Ready · click Enable driver (or connect phone) to allow virtual pads".into(),
@@ -314,7 +318,11 @@ impl BridgeClient {
         if state.initialized {
             ("ViGEmBus ready".into(), true, state.elevated)
         } else {
-            ("Virtual gamepad bridge ready · starts on connect".into(), true, state.elevated)
+            (
+                "Virtual gamepad bridge ready · starts on connect".into(),
+                true,
+                state.elevated,
+            )
         }
     }
 
@@ -339,9 +347,7 @@ impl BridgeClient {
     fn send(&self, command: serde_json::Value) -> Result<(), String> {
         let bytes = serde_json::to_vec(&command).map_err(|error| error.to_string())?;
         let mut writer_guard = self.writer.lock().unwrap();
-        let output = writer_guard
-            .as_mut()
-            .ok_or_else(|| self.status().0)?;
+        let output = writer_guard.as_mut().ok_or_else(|| self.status().0)?;
         output
             .write_all(&bytes)
             .and_then(|_| output.write_all(b"\n"))
@@ -886,23 +892,33 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
                 Ok((mut accepted, mut welcome_pkt)) => {
                     let existing_slot = accepted.slot();
                     if let Some(raw_name) = state.router.status(existing_slot).display_name {
-                        if let Some((clean_name, preferred_slot)) = parse_slot_preference(&raw_name) {
+                        if let Some((clean_name, preferred_slot)) = parse_slot_preference(&raw_name)
+                        {
                             let _ = state.router.rename(phone, clean_name);
                             if preferred_slot != existing_slot {
-                                if let Some(detached) = state.router.detach(phone, accepted.session()) {
+                                if let Some(detached) =
+                                    state.router.detach(phone, accepted.session())
+                                {
                                     let _ = detached;
                                     if state.router.reassign(phone, preferred_slot).is_ok() {
-                                        if let Ok((reaccepted, rewelcome)) = HostPeer::accept_with_pairing(
-                                            &mut state.router,
-                                            phone,
-                                            &secret,
-                                            &host_nonce,
-                                            &phone_nonce,
-                                            &first_packet,
-                                            monotonic_ms(),
-                                            newly_paired,
-                                        ) {
-                                            let _ = state.router.rename(phone, parse_slot_preference(&raw_name).map(|x| x.0).unwrap_or(raw_name));
+                                        if let Ok((reaccepted, rewelcome)) =
+                                            HostPeer::accept_with_pairing(
+                                                &mut state.router,
+                                                phone,
+                                                &secret,
+                                                &host_nonce,
+                                                &phone_nonce,
+                                                &first_packet,
+                                                monotonic_ms(),
+                                                newly_paired,
+                                            )
+                                        {
+                                            let _ = state.router.rename(
+                                                phone,
+                                                parse_slot_preference(&raw_name)
+                                                    .map(|x| x.0)
+                                                    .unwrap_or(raw_name),
+                                            );
                                             accepted = reaccepted;
                                             welcome_pkt = rewelcome;
                                         }
@@ -920,8 +936,7 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
                         let _ = state.router.forget(phone);
                     }
                     return Err(if newly_paired {
-                        "Invalid or expired pairing code. Scan the latest QR code on the PC."
-                            .into()
+                        "Invalid or expired pairing code. Scan the latest QR code on the PC.".into()
                     } else {
                         format!("Phone authentication failed ({error:?}). Scan a fresh QR code to re-pair.")
                     });

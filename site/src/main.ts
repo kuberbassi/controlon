@@ -47,11 +47,15 @@ async function hydrateDownloads(): Promise<void> {
     }
     if (apkBtn && apk) {
       apkBtn.href = apk.browser_download_url;
-      if (apkMeta) apkMeta.textContent = `Android 8.0+ · ${formatBytes(apk.size)}`;
+      if (apkMeta) apkMeta.textContent = `Android 9.0+ · ${formatBytes(apk.size)}`;
     }
-  } catch {
+  } catch (error) {
+    console.warn('Could not load the latest ControlON release:', error);
     if (winBtn) winBtn.href = FALLBACK_URL;
     if (apkBtn) apkBtn.href = FALLBACK_URL;
+    if (versionBadge) versionBadge.textContent = 'See latest release';
+    if (winMeta) winMeta.textContent = 'Windows 10/11 x64';
+    if (apkMeta) apkMeta.textContent = 'Android 9.0+';
   }
 }
 

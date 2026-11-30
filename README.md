@@ -1,62 +1,57 @@
 <div align="center">
-  <img src="src-tauri/icons/controlon-logo.svg" alt="ControlON Logo" width="88" height="88" />
+  <img src="site/logo.svg" alt="ControlON" width="96" />
   <h1>ControlON</h1>
-  <p><strong>Turn your Android phone into a native Xbox 360 controller for Windows over local Wi-Fi — encrypted, low-latency, with real-time game rumble.</strong></p>
-  <p><a href="https://controlon.kuberbassi.com/">Visit the ControlON website</a></p>
+  <p><strong>Turn Android phones into native Xbox controllers for Windows over local Wi-Fi.</strong></p>
+  <p><a href="https://controlon.kuberbassi.com/">Website</a> | <a href="https://github.com/kuberbassi/controlon/releases/latest">Latest release</a></p>
 </div>
 
----
+## Four players, one PC
 
-## How It Works
+Each phone gets its own player assignment and virtual XInput controller. Inputs and game vibration stay on the matching connection.
 
-```text
-┌─────────────────────┐      CON1 (AES-GCM / TCP)      ┌─────────────────────┐
-│   Android App       │ ─────────────────────────────▶ │   Windows Host      │
-│   Kotlin + JNI      │ ◀───────────────────────────── │   Rust + Tauri v2   │
-│   90+ fps + Gyro    │        XInput Rumble           │   + ViGEmBus (.NET) │
-└─────────────────────┘                                └─────────────────────┘
-                                                                  │
-                                                                  ▼
-                                                       ┌─────────────────────┐
-                                                       │  Xbox 360 Pad 0–3   │
-                                                       │  Steam / Games      │
-                                                       └─────────────────────┘
-```
+| Player | Phone input | Windows gamepad |
+|---|---|---|
+| 1 | Android phone | XInput controller 1 |
+| 2 | Android phone | XInput controller 2 |
+| 3 | Android phone | XInput controller 3 |
+| 4 | Android phone | XInput controller 4 |
 
 ## Features
 
-- **Native Xbox 360 (XInput)** via WHQL-signed **ViGEmBus** — works in Steam, Xbox app, emulators, and PC games without test-signing.
-- **Real-Time Rumble Feedback** — dual-motor XInput vibration is captured from games and streamed back to your phone.
-- **Encrypted LAN Transport (`CON1`)** — QR code pairing + UDP auto-discovery, per-session AES-GCM encryption, up to 4 players.
-- **Gyro & Custom Controls** — gyroscope aim/steering, floating sticks, deadzone tuning, and drag-to-resize layout.
-- **Auto-Updates** — Windows updater + forced Android release check so both sides stay in sync.
+- **Native XInput** through ViGEmBus for Windows games, Steam, and emulators.
+- **Responsive controls** with a custom touch layout, analog sticks, gyro aim, and tilt steering.
+- **Real-time rumble** streamed from compatible games back to the phone.
+- **Encrypted local transport** using CON1 framing and per-session AES-GCM.
+- **Quick pairing** through QR code scanning or local network discovery.
+- **Automatic updates** for the Windows companion and Android app.
 
----
+## Quick start
 
-## Quick Start
+1. Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) on Windows.
+2. Download and run the [Windows installer](https://github.com/kuberbassi/controlon/releases/latest).
+3. Install the Android APK from the same release.
+4. Connect both devices to the same Wi-Fi network, then pair by QR code or discovery.
 
-1. **Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases)** on Windows (one-time).
-2. **Download & run** `ControlON-Windows-x64-setup.exe` from [Releases](https://github.com/kuberbassi/controlon/releases/latest).
-3. **Install** `ControlON-Android.apk` on your phone.
-4. **Connect** — tap your PC on local Wi-Fi or scan the QR code.
+## Project layout
 
----
-
-## Tech Stack
-
-| Layer | Tech |
+| Component | Implementation |
 |---|---|
-| **Android App** | Kotlin, Canvas Touch Pad, Gyroscope, `VibrationEffect`, JNI |
-| **Core Protocol** | Rust (`controlon-core`), `CON1` binary framing, AES-256-GCM |
-| **Windows Host** | Tauri v2, Rust, `Nefarius.ViGEm.Client` (.NET 10 bridge) |
-| **Landing Page** | TypeScript + GitHub Releases API, deployed via GitHub Actions |
+| Android controller | Kotlin, custom Canvas pad, Android sensors, JNI |
+| Shared protocol | Rust `controlon-core`, CON1 framing, AES-256-GCM |
+| Windows companion | Tauri v2, Rust host, ViGEm virtual gamepad bridge |
+| Landing page | TypeScript, GitHub Releases API, GitHub Actions |
 
 ## Build
 
+From the repository root in PowerShell:
+
 ```powershell
-# Windows Installer
+# Windows installer
 npm.cmd run desktop:build
 
-# Android Release APK
-cd android && gradle assembleRelease
+# Android release APK
+Set-Location android
+.\gradlew.bat assembleRelease
 ```
+
+See [docs/BUILDING.md](docs/BUILDING.md) for signing, prerequisites, and workflow details.

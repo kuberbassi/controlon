@@ -11,7 +11,7 @@ struct PhoneSession(Mutex<SessionCipher>);
 
 #[no_mangle]
 pub extern "system" fn Java_com_kuberbassi_controlon_NativeCore_nativeDeriveDeviceSecret(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     pairing_secret: JByteArray,
     phone_id: JByteArray,
@@ -35,7 +35,7 @@ pub extern "system" fn Java_com_kuberbassi_controlon_NativeCore_nativeDeriveDevi
 
 #[no_mangle]
 pub extern "system" fn Java_com_kuberbassi_controlon_NativeCore_nativeCreateSession(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     secret: JByteArray,
     host_nonce: JByteArray,
@@ -66,7 +66,7 @@ pub extern "system" fn Java_com_kuberbassi_controlon_NativeCore_nativeCreateSess
 
 #[no_mangle]
 pub extern "system" fn Java_com_kuberbassi_controlon_NativeCore_nativeSeal(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     handle: jlong,
     plaintext: JByteArray,
@@ -90,7 +90,7 @@ pub extern "system" fn Java_com_kuberbassi_controlon_NativeCore_nativeSeal(
 
 #[no_mangle]
 pub extern "system" fn Java_com_kuberbassi_controlon_NativeCore_nativeOpen(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     handle: jlong,
     packet: JByteArray,
