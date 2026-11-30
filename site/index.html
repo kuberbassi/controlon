@@ -103,15 +103,16 @@
     .hero-copy { max-width: 610px; margin: 20px 0 28px; color: var(--on-surface-variant); font-size: 18px; line-height: 1.65; }
     .release-badge { min-height: 34px; margin-bottom: 18px; padding: 0 12px; border: 1px solid var(--outline); border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; color: var(--on-surface-variant); font-size: 12px; font-weight: 650; }
     .release-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 4px rgb(139 212 168 / 12%); }
-    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
+    .cta-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .app-download-row { max-width: 320px; margin-top: 12px; }
     .driver-note { margin: 12px 0 0; color: var(--on-surface-variant); font-size: 12px; line-height: 1.5; }
     .driver-note a { color: var(--primary); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-    .button { min-height: 54px; padding: 0 20px; border: 1px solid var(--outline); border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 12px; background: var(--surface-container); color: var(--on-surface); transition: transform .18s ease, background-color .18s ease, border-color .18s ease; }
+    .button { min-width: 0; min-height: 58px; padding: 8px clamp(10px, 1.5vw, 18px); border: 1px solid var(--outline); border-radius: 16px; display: inline-flex; align-items: center; justify-content: flex-start; gap: 10px; background: var(--surface-container); color: var(--on-surface); transition: transform .18s ease, background-color .18s ease, border-color .18s ease; }
     .button:hover { transform: translateY(-2px); border-color: var(--primary); background: var(--surface-high); }
     .button.primary { border-color: transparent; background: linear-gradient(135deg, #a47aff, #cf78ed); color: var(--on-primary); }
     .button.primary:hover { background: linear-gradient(135deg, #b18eff, #dc8af5); }
     .button-copy { display: grid; gap: 1px; }
-    .button-title { font-size: 14px; font-weight: 730; }
+    .button-title { font-size: clamp(12px, 1.1vw, 14px); font-weight: 730; }
     .button-meta { color: inherit; opacity: .76; font-size: 11px; }
     .hero-visual { position: relative; isolation: isolate; overflow: hidden; padding: 20px; border: 1px solid var(--outline); border-radius: 30px; background: linear-gradient(145deg, var(--surface-container), var(--surface)); box-shadow: 0 24px 70px rgb(0 0 0 / 24%); }
     .hero-visual::before { content: ""; position: absolute; z-index: 0; top: -105px; right: -80px; width: 250px; height: 250px; border-radius: 50%; background: radial-gradient(circle, rgb(190 125 255 / 38%), rgb(129 84 230 / 12%) 48%, transparent 72%); }
@@ -166,16 +167,18 @@
     }
     @media (max-width: 620px) {
       .wrap { width: min(100% - 28px, 1180px); }
-      .topbar { min-height: 72px; }
+      .topbar { min-height: 72px; gap: 4px; }
       .brand-mark { width: 36px; height: 36px; flex-basis: 36px; }
       .brand-wordmark { font-size: 22px; }
-      .nav-links { gap: 13px; font-size: 12px; }
+      .nav-links { gap: 10px; font-size: 11px; }
       .nav-links a:nth-child(2) { display: none; }
-      .nav-cta { min-height: 38px; padding: 0 12px; }
+      .nav-cta { min-height: 38px; padding: 0 8px; }
       .hero { gap: 28px; padding: 44px 0 34px; }
       h1 { font-size: clamp(39px, 11vw, 54px); }
       .hero-copy { font-size: 16px; }
-      .button { width: 100%; }
+      .cta-row { grid-template-columns: 1fr; }
+      .app-download-row { max-width: none; }
+      .button { width: 100%; min-height: 54px; padding: 8px 16px; }
       .hero-visual { padding: 14px; border-radius: 24px; }
       .slot-grid { gap: 8px; }
       .slot { min-height: 105px; padding: 12px; }
@@ -185,6 +188,10 @@
       .closing { align-items: flex-start; flex-direction: column; padding: 24px; }
       .closing .button { width: auto; }
       footer { padding: 18px 0; align-items: flex-start; flex-direction: column; }
+    }
+    @media (max-width: 360px) {
+      .brand-wordmark { font-size: 20px; }
+      .nav-links { gap: 8px; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
@@ -210,17 +217,23 @@
           <p class="eyebrow">A gamepad in your pocket</p>
           <h1 id="hero-title">Your phone. A real Xbox controller.</h1>
           <p class="hero-copy">Play on Windows with responsive touch and gyro controls. Connect up to four phones, each with its own XInput slot and game rumble.</p>
-          <div class="cta-row">
-            <a id="dl-windows" class="button primary" href="https://github.com/kuberbassi/controlon/releases/latest" target="_blank" rel="noopener noreferrer" aria-describedby="windows-download-note">
+          <div class="cta-row" aria-label="Windows downloads">
+            <a id="dl-windows" class="button primary" href="https://github.com/kuberbassi/controlon/releases/latest" aria-describedby="windows-download-note">
               <span class="material-symbols-rounded" aria-hidden="true">download</span>
-              <span class="button-copy"><span class="button-title">Download Windows + driver</span><span id="dl-windows-meta" class="button-meta">Two separate downloads</span></span>
+              <span class="button-copy"><span class="button-title">Windows installer</span><span id="dl-windows-meta" class="button-meta">Windows 10/11 x64</span></span>
             </a>
+            <a id="dl-vigembus" class="button" href="https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" aria-describedby="windows-download-note">
+              <span class="material-symbols-rounded" aria-hidden="true">download</span>
+              <span class="button-copy"><span class="button-title">Download ViGEmBus</span><span class="button-meta">Required · separate install</span></span>
+            </a>
+          </div>
+          <div class="app-download-row">
             <a id="dl-android" class="button" href="https://github.com/kuberbassi/controlon/releases/latest">
               <span class="material-symbols-rounded" aria-hidden="true">android</span>
               <span class="button-copy"><span class="button-title">Get the Android app</span><span id="dl-android-meta" class="button-meta">Android 9.0+</span></span>
             </a>
           </div>
-          <p class="driver-note" id="windows-download-note">The Windows button starts two separate GitHub downloads: the ControlON installer and <a href="https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" target="_blank" rel="noopener noreferrer">ViGEmBus</a>. Install the driver separately before launching. Your browser may ask to allow multiple downloads; ViGEmBus is archived and no longer maintained.</p>
+          <p class="driver-note" id="windows-download-note">Download and install both Windows files separately. Install ViGEmBus before launching ControlON. The ViGEmBus project is archived and no longer maintained.</p>
         </div>
         <div class="hero-visual" aria-label="Four independent player slots">
           <div class="visual-head"><span>PLAYER SLOTS</span><span class="ready-state">Up to four</span></div>

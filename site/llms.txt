@@ -15,7 +15,7 @@
 ## Key Capabilities
 - Native Xbox 360 (XInput) virtual controller on Windows via WHQL-signed ViGEmBus
 - ViGEmBus 1.22.0 is a separate prerequisite, is not bundled, and its upstream project is archived: https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe
-- The website's Windows download button starts separate ControlON installer and ViGEmBus driver downloads from GitHub.
+- The website provides separate GitHub download buttons for the ControlON Windows installer and the required ViGEmBus driver.
 - Encrypted CON1 binary protocol over TCP (AES-256-GCM) + UDP LAN discovery
 - Real-time dual-motor XInput rumble feedback streamed back to Android haptics
 - 90+ fps touch input, gyroscope aim/steering, floating sticks, up to 4 players
