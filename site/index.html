@@ -211,16 +211,16 @@
           <h1 id="hero-title">Your phone. A real Xbox controller.</h1>
           <p class="hero-copy">Play on Windows with responsive touch and gyro controls. Connect up to four phones, each with its own XInput slot and game rumble.</p>
           <div class="cta-row">
-            <a id="dl-windows" class="button primary" href="https://github.com/kuberbassi/controlon/releases/latest">
+            <a id="dl-windows" class="button primary" href="https://github.com/kuberbassi/controlon/releases/latest" target="_blank" rel="noopener noreferrer" aria-describedby="windows-download-note">
               <span class="material-symbols-rounded" aria-hidden="true">download</span>
-              <span class="button-copy"><span class="button-title">Download for Windows</span><span id="dl-windows-meta" class="button-meta">Windows 10/11 x64</span></span>
+              <span class="button-copy"><span class="button-title">Download Windows + driver</span><span id="dl-windows-meta" class="button-meta">Two separate downloads</span></span>
             </a>
             <a id="dl-android" class="button" href="https://github.com/kuberbassi/controlon/releases/latest">
               <span class="material-symbols-rounded" aria-hidden="true">android</span>
               <span class="button-copy"><span class="button-title">Get the Android app</span><span id="dl-android-meta" class="button-meta">Android 9.0+</span></span>
             </a>
           </div>
-          <p class="driver-note">Windows also needs the separate <a href="https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" target="_blank" rel="noopener noreferrer">ViGEmBus driver</a>. The upstream project is archived and no longer maintained.</p>
+          <p class="driver-note" id="windows-download-note">The Windows button starts two separate GitHub downloads: the ControlON installer and <a href="https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" target="_blank" rel="noopener noreferrer">ViGEmBus</a>. Install the driver separately before launching. Your browser may ask to allow multiple downloads; ViGEmBus is archived and no longer maintained.</p>
         </div>
         <div class="hero-visual" aria-label="Four independent player slots">
           <div class="visual-head"><span>PLAYER SLOTS</span><span class="ready-state">Up to four</span></div>
@@ -260,7 +260,7 @@
     </main>
 
     <footer>
-      <span>ControlON | Phone-to-gamepad companion for Windows</span>
+      <span>© <time id="copyright-year" datetime="2026">2026</time> Kuber Bassi · ControlON</span>
       <div class="footer-about">
         <span class="footer-about-title">About Kuber Bassi · Developer of ControlON</span>
         <div class="footer-about-links">
