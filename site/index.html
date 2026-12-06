@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ControlON | Turn your phone into a native Xbox controller</title>
   <meta name="description" content="Turn Android phones into native Xbox controllers for Windows. Pair up to four phones over encrypted local Wi-Fi with responsive touch, gyro, and real-time rumble.">
   <meta name="author" content="Kuber Bassi">
@@ -84,7 +84,7 @@
     body { margin: 0; min-width: 320px; overflow-x: clip; background: radial-gradient(ellipse at 82% 4%, rgb(148 80 255 / 14%), transparent 34rem), var(--background); color: var(--on-surface); line-height: 1.55; }
     a { color: inherit; text-decoration: none; }
     a:focus-visible { outline: 3px solid var(--primary); outline-offset: 4px; border-radius: 4px; }
-    .wrap { width: min(1180px, 100% - 40px); margin: 0 auto; }
+    .wrap { width: min(1180px, calc(100% - 40px)); margin: 0 auto; padding-top: env(safe-area-inset-top, 0px); }
     .topbar { min-height: 88px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid rgb(255 255 255 / 8%); }
     .brand-lockup { display: inline-flex; align-items: center; gap: 10px; min-width: 0; flex-shrink: 0; }
     .brand-mark { width: 42px; height: 42px; flex: 0 0 42px; }
@@ -157,28 +157,28 @@
     .closing { margin: 38px 0 58px; padding: 34px; border: 1px solid var(--outline); border-radius: 28px; display: flex; align-items: center; justify-content: space-between; gap: 24px; background: linear-gradient(110deg, var(--surface-container), var(--surface)); }
     .closing h2 { margin: 0; font-size: clamp(23px, 3vw, 32px); letter-spacing: -.035em; }
     .closing p { margin: 7px 0 0; color: var(--on-surface-variant); font-size: 14px; }
-    footer { min-height: 84px; padding: 20px 0; border-top: 1px solid rgb(255 255 255 / 8%); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; color: var(--muted); font-size: 12px; }
+    footer { min-height: 84px; padding: 20px 0 max(20px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid rgb(255 255 255 / 8%); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; color: var(--muted); font-size: 12px; }
     .footer-author { color: var(--on-surface-variant); font-weight: 640; text-decoration: underline; text-decoration-color: rgb(194 165 255 / 35%); text-underline-offset: 3px; }
     .footer-author:hover { color: var(--primary); text-decoration-color: var(--primary); }
-    footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+    footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
     footer a:hover { color: var(--primary); }
     .footer-icon-link { display: inline-flex; align-items: center; gap: 6px; color: var(--on-surface-variant); }
-    .footer-icon-link .material-symbols-rounded { font-size: 16px; }
+    .footer-icon-link svg { width: 15px; height: 15px; flex-shrink: 0; display: block; }
     @media (max-width: 920px) {
       .hero { grid-template-columns: minmax(0, 1fr); gap: 34px; padding-top: 56px; }
       .hero-visual { max-width: 620px; width: 100%; }
       .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 620px) {
-      .wrap { width: min(100% - 32px, 1180px); }
-      .topbar { min-height: 70px; gap: 12px; }
-      .brand-mark { width: 34px; height: 34px; flex-basis: 34px; }
-      .brand-wordmark { font-size: 21px; }
+      .wrap { width: min(calc(100% - 32px), 1180px); }
+      .topbar { min-height: 64px; gap: 12px; }
+      .brand-mark { width: 32px; height: 32px; flex-basis: 32px; }
+      .brand-wordmark { font-size: 20px; }
       .nav-links { gap: 12px; font-size: 12px; }
       .nav-links a:nth-child(2) { display: none; }
-      .nav-cta { min-height: 36px; padding: 0 12px; font-size: 12px; }
-      .hero { gap: 26px; padding: 36px 0 32px; }
-      h1 { font-size: clamp(32px, 9.6vw, 48px); }
+      .nav-cta { min-height: 36px; padding: 0 12px; gap: 6px; font-size: 12px; }
+      .hero { gap: 26px; padding: 32px 0 28px; }
+      h1 { font-size: clamp(32px, 9.4vw, 48px); }
       .hero-copy { font-size: 15px; margin: 16px 0 22px; }
       .cta-row { grid-template-columns: minmax(0, 1fr); }
       .app-download-row { max-width: none; }
@@ -189,9 +189,12 @@
       .feature-grid, .steps { grid-template-columns: minmax(0, 1fr); }
       .feature { min-height: 0; }
       .section { padding: 36px 0; }
-      .closing { align-items: flex-start; flex-direction: column; padding: 22px; margin: 28px 0 42px; }
+      .closing { align-items: flex-start; flex-direction: column; padding: 22px; margin: 28px 0 38px; }
       .closing .button { width: 100%; justify-content: center; }
-      footer { padding: 20px 0; align-items: flex-start; flex-direction: column; }
+      footer { padding: 20px 0 max(28px, calc(16px + env(safe-area-inset-bottom, 0px))); align-items: flex-start; flex-direction: column; gap: 14px; }
+      footer nav { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+      .footer-icon-link { width: 36px; height: 36px; border: 1px solid var(--outline); border-radius: 10px; background: var(--surface-container); justify-content: center; flex-shrink: 0; }
+      .footer-icon-link span { display: none; }
     }
     @media (max-width: 480px) {
       .nav-links a:not(.nav-cta) { display: none; }
@@ -279,8 +282,8 @@
     <footer>
       <span>© <time id="copyright-year" datetime="2026">2026</time> <a class="footer-author" href="https://kuberbassi.com/" target="_blank" rel="noopener noreferrer">Kuber Bassi</a> · ControlON</span>
       <nav aria-label="Footer navigation">
-        <a class="footer-icon-link" href="https://github.com/kuberbassi/controlon" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.17c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg><span>GitHub</span></a>
-        <a class="footer-icon-link" href="mailto:me@kuberbassi.com"><span class="material-symbols-rounded" aria-hidden="true">mail</span><span>me@kuberbassi.com</span></a>
+        <a class="footer-icon-link" href="https://github.com/kuberbassi/controlon" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository" title="GitHub"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.17c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg><span>GitHub</span></a>
+        <a class="footer-icon-link" href="mailto:me@kuberbassi.com" aria-label="Email me@kuberbassi.com" title="me@kuberbassi.com"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2Zm0 4-8 5-8-5V6l8 5 8-5v2Z"/></svg><span>me@kuberbassi.com</span></a>
         <a href="https://github.com/kuberbassi/controlon/releases" target="_blank" rel="noopener noreferrer">All releases</a>
         <a href="https://hardwaretester.com/gamepad" target="_blank" rel="noopener noreferrer">Test controller</a>
       </nav>
