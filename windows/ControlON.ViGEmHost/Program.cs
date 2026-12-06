@@ -15,7 +15,6 @@ internal static class Program
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ControlON", "vigem-host.log");
     private static TextWriter _output = Console.Out;
-    private static long _inputCount;
 
     private static void Log(string message)
     {
@@ -24,6 +23,12 @@ internal static class Program
             lock (LogLock)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+                var info = new FileInfo(LogPath);
+                if (info.Exists && info.Length > 512 * 1024)
+                {
+                    var rotated = LogPath + ".1";
+                    File.Move(LogPath, rotated, overwrite: true);
+                }
                 File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}");
             }
         }
@@ -87,7 +92,7 @@ internal static class Program
 
     private static void EnsureFirewallRule(string? programPath)
     {
-        if (string.IsNullOrWhiteSpace(programPath) || !File.Exists(programPath))
+        if (!IsElevated() || string.IsNullOrWhiteSpace(programPath) || !File.Exists(programPath))
             return;
         Task.Run(() =>
         {
@@ -174,9 +179,6 @@ internal static class Program
                             root.GetProperty("leftTrigger").GetUInt16(),
                             root.GetProperty("rightTrigger").GetUInt16());
                         host.Submit(inSlot, frame);
-                        var count = Interlocked.Increment(ref _inputCount);
-                        if (count <= 5 || (count % 500 == 0) || (count <= 100 && frame.Buttons != 0))
-                            Log($"Input #{count} slot={inSlot} btn=0x{frame.Buttons:X} lx={frame.LeftX} ly={frame.LeftY}");
                         break;
                     case "disconnect":
                         var disconnectSlot = root.GetProperty("slot").GetInt32();

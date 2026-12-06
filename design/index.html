@@ -78,6 +78,7 @@
     body::after { background: radial-gradient(ellipse at 72% 75%, color-mix(in srgb, #626fd0 30%, transparent), transparent 42%), radial-gradient(ellipse at 26% 82%, color-mix(in srgb, var(--accent) 25%, transparent), transparent 38%); }
     html[data-connected="true"] body::before { opacity: .62; animation: aurora-drift 32s ease-in-out infinite alternate; }
     html[data-connected="true"] body::after { opacity: .42; animation: aurora-drift-reverse 40s ease-in-out infinite alternate; }
+    html[data-minimized="true"] body::before, html[data-minimized="true"] body::after { animation-play-state: paused !important; }
     button { color: inherit; font: inherit; }
     button:focus-visible, .more-settings-toggle:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: 3px; }
     .shell { position: relative; z-index: 1; width: min(1680px, 100%); min-height: 100vh; margin: 0 auto; padding: 20px clamp(28px, 2.6vw, 44px) 18px; display: flex; flex-direction: column; }
@@ -120,7 +121,7 @@
     .section-note { color: var(--muted); font-size: 12px; }
     .controller-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
     .card { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
-    .controller-card { --player-accent: #7047c8; position: relative; isolation: isolate; min-width: 0; min-height: clamp(218px, 27vh, 300px); padding: clamp(16px, 1.2vw, 20px); overflow: hidden; display: flex; flex-direction: column; background: radial-gradient(circle at 100% 0, color-mix(in srgb, var(--player-accent) 12%, transparent), transparent 62%), linear-gradient(145deg, color-mix(in srgb, var(--player-accent) 5%, var(--surface)), var(--surface) 72%); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; animation: card-enter .24s cubic-bezier(.2,.8,.2,1) both; }
+    .controller-card { --player-accent: #7047c8; position: relative; isolation: isolate; min-width: 0; min-height: clamp(218px, 27vh, 300px); padding: clamp(16px, 1.2vw, 20px); overflow: hidden; display: flex; flex-direction: column; contain: layout paint style; background: radial-gradient(circle at 100% 0, color-mix(in srgb, var(--player-accent) 12%, transparent), transparent 62%), linear-gradient(145deg, color-mix(in srgb, var(--player-accent) 5%, var(--surface)), var(--surface) 72%); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; animation: card-enter .24s cubic-bezier(.2,.8,.2,1) both; }
     .controller-card:nth-child(4n + 2) { --player-accent: #8757d3; }
     .controller-card:nth-child(4n + 3) { --player-accent: #a44fbb; }
     .controller-card:nth-child(4n + 4) { --player-accent: #5b65cf; }
@@ -158,7 +159,7 @@
     .health-icon .material-symbols-rounded { font-size: 18px; }
     .health-title { color: var(--text); font-size: 12px; font-weight: 680; }
     .health-copy { margin-top: 3px; color: var(--muted); font-size: 11px; line-height: 1.4; }
-    .side-card { padding: 18px 19px; }
+    .side-card { padding: 18px 19px; contain: layout paint style; }
     .side-title { margin-bottom: 8px; }
     .settings-title { display: flex; align-items: center; gap: 8px; }
     .settings-title .material-symbols-rounded { color: var(--accent); font-size: 20px; }
@@ -195,8 +196,13 @@
     .driver-btn:hover { background: var(--accent); color: #fff; }
     html[data-theme="dark"] .driver-btn:hover { color: #24153e; }
     .update-controls { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .update-buttons { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .update-check { min-height: 32px; padding: 0 11px; border: 1px solid var(--outline); border-radius: 9px; background: var(--surface-low); color: var(--text); cursor: pointer; font-size: 11px; font-weight: 660; }
     .update-check:hover { background: var(--surface-container); }
+    .update-install { min-height: 32px; padding: 0 11px; border: 1px solid var(--accent); border-radius: 9px; background: var(--accent); color: #fff; cursor: pointer; font-size: 11px; font-weight: 680; }
+    html[data-theme="dark"] .update-install { color: #24153e; }
+    .update-install:hover { filter: brightness(1.08); }
+    .update-check:disabled, .update-install:disabled { opacity: .6; cursor: wait; }
     .more-settings-toggle { width: 100%; min-height: 42px; margin-top: 7px; padding: 9px 2px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; display: flex; align-items: center; justify-content: flex-start; gap: 12px; color: var(--subtle); cursor: pointer; font-size: 12px; font-weight: 680; transition: color .16s ease, background-color .16s ease; }
     .more-settings-toggle:hover { color: var(--text); }
     .more-settings-label { display: flex; align-items: center; gap: 10px; }
@@ -320,6 +326,10 @@
           <section class="card side-card" aria-labelledby="settings-title">
             <h2 class="side-title settings-title" id="settings-title"><span class="material-symbols-rounded" aria-hidden="true">tune</span>Settings</h2>
             <div class="setting-row"><div><div class="setting-name">Start with Windows</div><div class="setting-help">Launch ControlON when you sign in.</div></div><button class="switch" type="button" role="switch" data-setting="startWithWindows" aria-checked="false" aria-label="Start with Windows"></button></div>
+            <div class="setting-subrow" id="duplicate-startup-row" hidden>
+              <div><div class="setting-name">Duplicate startup entry</div><div class="setting-help">An older system startup entry is still registered.</div></div>
+              <button class="update-check" id="fix-duplicate-startup" type="button">Clean up</button>
+            </div>
             <div class="setting-subrow" id="startup-mode-row" hidden>
               <div><div class="setting-name">Launch style</div><div class="setting-help">Choose how it opens at sign-in.</div></div>
               <div class="launch-style-control" id="launch-style-control">
@@ -334,7 +344,7 @@
             </div>
             <div class="setting-row"><div><div class="setting-name">Automatic updates</div><div class="setting-help">Check regularly and apply verified updates on restart.</div></div><button class="switch" type="button" role="switch" data-setting="automaticUpdates" aria-checked="true" aria-label="Automatic updates"></button></div>
             <div class="setting-row"><div><div class="setting-name">Desktop version</div><div class="setting-help">Installed companion version.</div></div><span class="setting-value" id="app-version">Loading…</span></div>
-            <div class="update-controls"><span class="setting-help">Updates are verified first.</span><button class="update-check" id="update-check" type="button">Check now</button></div>
+            <div class="update-controls"><span class="setting-help" id="update-status-text">Updates are verified first.</span><div class="update-buttons"><button class="update-install" id="update-install" type="button" hidden>Install &amp; restart</button><button class="update-check" id="update-check" type="button">Check now</button></div></div>
             <button class="more-settings-toggle" id="more-settings-toggle" type="button" aria-haspopup="dialog" aria-controls="settings-dialog"><span class="more-settings-label"><span class="material-symbols-rounded" aria-hidden="true">tune</span>Additional options</span></button>
           </section>
         </aside>

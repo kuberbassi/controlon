@@ -29,6 +29,12 @@
   let previousAt = performance.now();
   let lastRenderKey = '';
   let pollTimer = null;
+  let pairingTimer = null;
+  let isMinimized = false;
+  let wasDormant = false;
+  let updateBusy = false;
+  let availableUpdate = null;
+  let updateStatusMessage = 'Updates are verified first.';
   let settingsState = {
     startWithWindows: false,
     startInTray: true,
@@ -54,6 +60,12 @@
   applyTheme(themeMode);
 
   const invoke = window.__TAURI__?.core?.invoke;
+  const listen = window.__TAURI__?.event?.listen;
+  const duplicateStartupRow = document.getElementById('duplicate-startup-row');
+  const fixDuplicateStartupBtn = document.getElementById('fix-duplicate-startup');
+  const updateStatusText = document.getElementById('update-status-text');
+  const updateInstallBtn = document.getElementById('update-install');
+  const updateCheckBtn = document.getElementById('update-check');
   const versionLabel = document.getElementById('app-version');
   if (invoke && versionLabel) {
     invoke('get_app_version').then(version => {
@@ -66,6 +78,32 @@
     versionLabel.textContent = 'Unavailable';
   }
 
+  async function refreshStartupDiagnostics() {
+    if (!invoke || !duplicateStartupRow) return;
+    try {
+      const diag = await invoke('get_startup_diagnostics');
+      duplicateStartupRow.hidden = !diag?.hasDuplicateMachineEntry;
+    } catch {}
+  }
+
+  function renderUpdateState(statusMsg) {
+    if (statusMsg !== undefined) {
+      updateStatusMessage = statusMsg;
+    } else if (availableUpdate && !updateBusy) {
+      updateStatusMessage = `Update v${availableUpdate.latestVersion} is ready to install.`;
+    }
+    if (updateStatusText) {
+      updateStatusText.textContent = updateStatusMessage;
+    }
+    if (updateInstallBtn) {
+      updateInstallBtn.hidden = !availableUpdate;
+      updateInstallBtn.disabled = updateBusy;
+    }
+    if (updateCheckBtn) {
+      updateCheckBtn.disabled = updateBusy;
+    }
+  }
+
   async function saveSettings(next) {
     settingsState = next;
     syncSwitches();
@@ -73,6 +111,7 @@
     try {
       settingsState = await invoke('update_settings', { next });
       syncSwitches();
+      refreshStartupDiagnostics();
       scheduleRefresh();
     } catch (error) {
       notify(String(error));
@@ -134,13 +173,13 @@
     try {
       settingsState = await invoke('get_settings');
       syncSwitches();
-      if (settingsState.autoCheckUpdates && settingsState.installUpdatesOnRestart) {
-        invoke('check_for_updates', { install: false }).then(message => {
-          if (String(message).includes('available')) notify(message);
-        }).catch(error => {
-          console.warn('ControlON automatic update check:', error);
-        });
-      }
+      refreshStartupDiagnostics();
+      invoke('get_update_status').then(info => {
+        if (info && info.updateAvailable) {
+          availableUpdate = info;
+          renderUpdateState();
+        }
+      }).catch(() => {});
     } catch (error) {
       console.error('ControlON settings:', error);
       notify(`Could not load desktop settings: ${error}`);
@@ -241,7 +280,7 @@
     const connected = status.connectedCount || 0;
     root.dataset.connected = connected > 0 ? 'true' : 'false';
     if (currentPairingCode && ((status.pairedCount || 0) > pairingStartCount || connected > pairingStartConnectedCount)) {
-      currentPairingCode = '';
+      stopPairingCountdown();
       document.getElementById('pair-dialog').close();
       notify('Phone paired. It now has its own player slot.');
     }
@@ -425,11 +464,84 @@
   }
 
   function scheduleRefresh() {
-    if (pollTimer) clearInterval(pollTimer);
-    const interval = (document.hidden || (settingsState.reduceActivityWhenIdle && lastConnectedCount === 0)) ? 2500 : 1000;
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    const dormant = document.hidden || isMinimized;
+    root.dataset.minimized = dormant ? 'true' : 'false';
+    if (dormant) {
+      wasDormant = true;
+      return;
+    }
+    if (wasDormant) {
+      wasDormant = false;
+      refresh();
+    }
+    const interval = (settingsState.reduceActivityWhenIdle && lastConnectedCount === 0) ? 2500 : 1000;
     pollTimer = setInterval(refresh, interval);
   }
   document.addEventListener('visibilitychange', scheduleRefresh);
+  if (listen) {
+    listen('main-minimized', event => {
+      isMinimized = Boolean(event.payload);
+      scheduleRefresh();
+    }).catch(() => {});
+    listen('update-checking', event => {
+      updateBusy = Boolean(event.payload);
+      if (updateCheckBtn) updateCheckBtn.textContent = updateBusy ? 'Checking…' : 'Check now';
+      renderUpdateState(updateBusy ? 'Checking GitHub Releases…' : undefined);
+    }).catch(() => {});
+    listen('update-checked', event => {
+      availableUpdate = event.payload && event.payload.updateAvailable ? event.payload : null;
+      renderUpdateState(availableUpdate ? `Update v${availableUpdate.latestVersion} is ready to install.` : 'You are on the latest version.');
+    }).catch(() => {});
+    listen('update-available', event => {
+      availableUpdate = event.payload || null;
+      renderUpdateState(availableUpdate ? `Update v${availableUpdate.latestVersion} is ready to install.` : undefined);
+    }).catch(() => {});
+    listen('update-installing', event => {
+      updateBusy = Boolean(event.payload);
+      if (updateCheckBtn) updateCheckBtn.textContent = 'Check now';
+      renderUpdateState(updateBusy ? 'Preparing update…' : undefined);
+    }).catch(() => {});
+    listen('update-progress', event => {
+      const p = event.payload || {};
+      if (p.stage === 'downloading') {
+        renderUpdateState(`Downloading update… ${p.percent ?? 0}%`);
+      } else if (p.stage === 'verifying') {
+        renderUpdateState('Verifying update signature…');
+      } else if (p.stage === 'installing') {
+        renderUpdateState('Installing update and restarting…');
+      }
+    }).catch(() => {});
+    listen('update-error', event => {
+      updateBusy = false;
+      if (updateCheckBtn) updateCheckBtn.textContent = 'Check now';
+      renderUpdateState(String(event.payload || 'Update failed.'));
+    }).catch(() => {});
+  }
+
+  function updatePairingCountdown() {
+    if (!currentPairingCode) return;
+    const remaining = Math.max(0, Math.ceil((pairingExpiresAt - Date.now()) / 1000));
+    document.getElementById('pair-address').textContent = remaining
+      ? `Expires in ${remaining} seconds · keep both devices on the same Wi-Fi`
+      : 'QR expired · click Refresh QR for a new code.';
+    document.getElementById('copy-code').textContent = remaining ? 'Copy code' : 'Refresh QR';
+    if (remaining === 0 && pairingTimer) {
+      clearInterval(pairingTimer);
+      pairingTimer = null;
+    }
+  }
+
+  function stopPairingCountdown() {
+    currentPairingCode = '';
+    if (pairingTimer) {
+      clearInterval(pairingTimer);
+      pairingTimer = null;
+    }
+  }
 
   async function openPairingDialog() {
     if (!invoke) return notify('Pairing is available in the installed Windows companion.');
@@ -448,14 +560,18 @@
       document.getElementById('pair-manual').textContent = `${pairing.pcName} · ${pairing.address}:${pairing.port} · Manual code: ${pairing.code}`;
       const dialog = document.getElementById('pair-dialog');
       if (!dialog.open) dialog.showModal();
+      updatePairingCountdown();
+      if (pairingTimer) clearInterval(pairingTimer);
+      pairingTimer = setInterval(updatePairingCountdown, 250);
     } catch (error) { notify(`Could not start pairing: ${error}`); }
   }
 
   document.querySelector('.pair-button').addEventListener('click', openPairingDialog);
   document.getElementById('close-pairing').addEventListener('click', () => {
-    currentPairingCode = '';
+    stopPairingCountdown();
     document.getElementById('pair-dialog').close();
   });
+  document.getElementById('pair-dialog').addEventListener('close', stopPairingCountdown);
   document.getElementById('copy-code').addEventListener('click', async () => {
     if (!currentPairingCode || Date.now() >= pairingExpiresAt) {
       await openPairingDialog();
@@ -466,30 +582,61 @@
       notify('Pair code copied. Scan the QR code or paste it on your phone.');
     } catch { notify('Select the code and copy it to your phone.'); }
   });
-  setInterval(() => {
-    if (!currentPairingCode) return;
-    const remaining = Math.max(0, Math.ceil((pairingExpiresAt - Date.now()) / 1000));
-    document.getElementById('pair-address').textContent = remaining
-      ? `Expires in ${remaining} seconds · keep both devices on the same Wi-Fi`
-      : 'QR expired · click Refresh QR for a new code.';
-    document.getElementById('copy-code').textContent = remaining ? 'Copy code' : 'Refresh QR';
-  }, 250);
 
-  document.getElementById('update-check').addEventListener('click', async () => {
+  if (fixDuplicateStartupBtn) {
+    fixDuplicateStartupBtn.addEventListener('click', async () => {
+      if (!invoke) return;
+      fixDuplicateStartupBtn.disabled = true;
+      try {
+        await invoke('fix_duplicate_startup');
+        await refreshStartupDiagnostics();
+        notify('Removed the duplicate system startup entry.');
+      } catch (error) {
+        notify(String(error));
+      } finally {
+        fixDuplicateStartupBtn.disabled = false;
+      }
+    });
+  }
+
+  if (updateInstallBtn) {
+    updateInstallBtn.addEventListener('click', async () => {
+      if (!invoke) return;
+      updateBusy = true;
+      renderUpdateState('Downloading verified update…');
+      try {
+        await invoke('install_update');
+      } catch (error) {
+        notify(String(error));
+        updateBusy = false;
+        renderUpdateState(String(error));
+      }
+    });
+  }
+
+  updateCheckBtn.addEventListener('click', async () => {
     if (!invoke) return notify('Update checks run inside the installed desktop app.');
-    const btn = document.getElementById('update-check');
-    btn.disabled = true;
-    btn.textContent = 'Checking…';
+    updateBusy = true;
+    updateCheckBtn.textContent = 'Checking…';
+    renderUpdateState('Checking GitHub Releases…');
     try {
       const result = await invoke('check_for_updates', {
         install: Boolean(settingsState.autoCheckUpdates && settingsState.installUpdatesOnRestart),
       });
-      notify(result);
+      if (result && typeof result === 'object') {
+        availableUpdate = result.info && result.info.updateAvailable ? result.info : null;
+        notify(result.message);
+        renderUpdateState(result.status === 'up-to-date' ? 'You are on the latest version.' : result.message);
+      } else {
+        notify(result);
+      }
     } catch (error) {
       notify(String(error));
+      renderUpdateState(String(error));
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Check now';
+      updateBusy = false;
+      updateCheckBtn.textContent = 'Check now';
+      renderUpdateState();
     }
   });
 

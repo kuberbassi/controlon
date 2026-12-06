@@ -15,8 +15,8 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
-        Arc, Condvar, Mutex,
+        mpsc::{self, Receiver, Sender},
+        Arc, Condvar, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -76,8 +76,12 @@ struct PendingPairing {
 struct LiveRoute {
     session: controlon_core::SessionId,
     slot: usize,
-    rumble: Sender<Rumble>,
-    cancel: Sender<()>,
+    writer: Sender<WriterMsg>,
+}
+
+enum WriterMsg {
+    Rumble(Rumble),
+    Shutdown,
 }
 
 struct StoragePaths {
@@ -125,6 +129,8 @@ enum BridgeEvent {
 struct BridgeState {
     ready: bool,
     initialized: bool,
+    verified_once: bool,
+    intentional_stop: bool,
     elevated: bool,
     starting: bool,
     error: Option<String>,
@@ -132,11 +138,17 @@ struct BridgeState {
     generation: u64,
 }
 
+struct BridgeWriter {
+    sink: Box<dyn Write + Send>,
+    buf: Vec<u8>,
+}
+
 struct BridgeClient {
     exe_path: PathBuf,
     state: Arc<(Mutex<BridgeState>, Condvar)>,
-    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    writer: Mutex<Option<BridgeWriter>>,
     child: Mutex<Option<Child>>,
+    connected_mask: Arc<AtomicUsize>,
     events_tx: Sender<BridgeEvent>,
     launch_lock: Mutex<()>,
 }
@@ -150,6 +162,7 @@ impl BridgeClient {
             state,
             writer: Mutex::new(None),
             child: Mutex::new(None),
+            connected_mask: Arc::new(AtomicUsize::new(0)),
             events_tx,
             launch_lock: Mutex::new(()),
         });
@@ -208,10 +221,17 @@ impl BridgeClient {
         {
             let mut state = self.state.0.lock().unwrap();
             state.ready = false;
+            state.initialized = false;
+            state.intentional_stop = false;
             state.error = None;
             state.starting = true;
+            state.connected.clear();
         }
-        *self.writer.lock().unwrap() = Some(Box::new(stdin));
+        self.connected_mask.store(0, Ordering::Release);
+        *self.writer.lock().unwrap() = Some(BridgeWriter {
+            sink: Box::new(stdin),
+            buf: Vec::with_capacity(256),
+        });
         *self.child.lock().unwrap() = Some(child);
         self.spawn_reader(stdout);
         Ok(())
@@ -229,6 +249,7 @@ impl BridgeClient {
         };
         let state = self.state.clone();
         let events_tx = self.events_tx.clone();
+        let connected_mask = self.connected_mask.clone();
         thread::Builder::new()
             .name("controlon-hid-status".into())
             .spawn(move || {
@@ -249,6 +270,7 @@ impl BridgeClient {
                         }
                         "initialized" => {
                             bridge.initialized = true;
+                            bridge.verified_once = true;
                             if let Some(elevated) = message.elevated {
                                 bridge.elevated = elevated;
                             }
@@ -256,11 +278,17 @@ impl BridgeClient {
                         "connected" => {
                             if let Some(slot) = message.slot {
                                 bridge.connected.insert(slot);
+                                if slot < usize::BITS as usize {
+                                    connected_mask.fetch_or(1 << slot, Ordering::Release);
+                                }
                             }
                         }
                         "disconnected" => {
                             if let Some(slot) = message.slot {
                                 bridge.connected.remove(&slot);
+                                if slot < usize::BITS as usize {
+                                    connected_mask.fetch_and(!(1 << slot), Ordering::Release);
+                                }
                             }
                         }
                         "error" => bridge.error = message.message,
@@ -278,10 +306,13 @@ impl BridgeClient {
                 let (lock, changed) = &*state;
                 let mut bridge = lock.lock().unwrap();
                 if bridge.generation == gen {
+                    let intentional = bridge.intentional_stop;
                     bridge.ready = false;
+                    bridge.initialized = false;
                     bridge.starting = false;
                     bridge.connected.clear();
-                    if bridge.error.is_none() {
+                    connected_mask.store(0, Ordering::Release);
+                    if !intentional && bridge.error.is_none() {
                         bridge.error = Some("Virtual gamepad helper disconnected.".into());
                     }
                     changed.notify_all();
@@ -302,6 +333,12 @@ impl BridgeClient {
                 state.elevated,
             );
         }
+        if !state.connected.is_empty() {
+            return ("ViGEmBus active".into(), true, state.elevated);
+        }
+        if state.initialized || state.verified_once {
+            return ("ViGEmBus ready".into(), true, state.elevated);
+        }
         if !state.ready {
             if is_process_elevated() {
                 return ("Starting ViGEm host…".into(), false, true);
@@ -312,17 +349,68 @@ impl BridgeClient {
                 false,
             );
         }
-        if !state.connected.is_empty() {
-            return ("ViGEmBus active".into(), true, state.elevated);
+        (
+            "Virtual gamepad bridge ready · starts on connect".into(),
+            true,
+            state.elevated,
+        )
+    }
+
+    fn is_running(&self) -> bool {
+        self.child.lock().unwrap().is_some()
+    }
+
+    fn stop_if_idle(&self) {
+        let _guard = self.launch_lock.lock().unwrap();
+        {
+            let mut state = self.state.0.lock().unwrap();
+            if !state.connected.is_empty() || state.starting {
+                return;
+            }
+            state.intentional_stop = true;
+            state.ready = false;
+            state.initialized = false;
         }
-        if state.initialized {
-            ("ViGEmBus ready".into(), true, state.elevated)
-        } else {
-            (
-                "Virtual gamepad bridge ready · starts on connect".into(),
-                true,
-                state.elevated,
-            )
+        self.connected_mask.store(0, Ordering::Release);
+        if let Some(mut writer) = self.writer.lock().unwrap().take() {
+            let _ = writer.sink.write_all(b"{\"type\":\"quit\"}\n");
+            let _ = writer.sink.flush();
+        }
+        if let Some(mut child) = self.child.lock().unwrap().take() {
+            for _ in 0..20 {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn shutdown(&self) {
+        let _guard = self.launch_lock.lock().unwrap();
+        {
+            let mut state = self.state.0.lock().unwrap();
+            state.intentional_stop = true;
+            state.ready = false;
+            state.initialized = false;
+            state.connected.clear();
+        }
+        self.connected_mask.store(0, Ordering::Release);
+        if let Some(mut writer) = self.writer.lock().unwrap().take() {
+            let _ = writer.sink.write_all(b"{\"type\":\"quit\"}\n");
+            let _ = writer.sink.flush();
+        }
+        if let Some(mut child) = self.child.lock().unwrap().take() {
+            for _ in 0..20 {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 
@@ -349,9 +437,10 @@ impl BridgeClient {
         let mut writer_guard = self.writer.lock().unwrap();
         let output = writer_guard.as_mut().ok_or_else(|| self.status().0)?;
         output
+            .sink
             .write_all(&bytes)
-            .and_then(|_| output.write_all(b"\n"))
-            .and_then(|_| output.flush())
+            .and_then(|_| output.sink.write_all(b"\n"))
+            .and_then(|_| output.sink.flush())
             .map_err(|error| format!("Could not send a gamepad command: {error}"))
     }
 
@@ -407,20 +496,26 @@ impl BridgeClient {
     }
 
     fn submit(&self, slot: usize, gamepad: GamepadState) {
-        let is_connected = self.state.0.lock().unwrap().connected.contains(&slot);
-        if is_connected {
-            let _ = self.send(json!({
-                "type":"input", "slot":slot, "buttons":gamepad.buttons,
-                "leftX":gamepad.left_x, "leftY":gamepad.left_y,
-                "rightX":gamepad.right_x, "rightY":gamepad.right_y,
-                "leftTrigger":gamepad.left_trigger, "rightTrigger":gamepad.right_trigger
-            }));
+        if slot >= usize::BITS as usize {
+            return;
+        }
+        if (self.connected_mask.load(Ordering::Acquire) & (1 << slot)) == 0 {
+            return;
+        }
+        let mut writer_guard = self.writer.lock().unwrap();
+        let Some(output) = writer_guard.as_mut() else {
+            return;
+        };
+        if write_input_json(&mut output.buf, slot, gamepad).is_ok() {
+            let _ = output.sink.write_all(&output.buf);
+            let _ = output.sink.flush();
         }
     }
 
     fn disconnect_player(&self, slot: usize) {
-        let connected = self.state.0.lock().unwrap().connected.contains(&slot);
-        if connected {
+        if slot < usize::BITS as usize
+            && (self.connected_mask.load(Ordering::Acquire) & (1 << slot)) != 0
+        {
             let _ = self.send(json!({"type":"disconnect", "slot":slot}));
         }
     }
@@ -428,20 +523,15 @@ impl BridgeClient {
 
 impl Drop for BridgeClient {
     fn drop(&mut self) {
-        if let Some(mut output) = self.writer.lock().ok().and_then(|mut w| w.take()) {
-            let _ = output.write_all(b"{\"type\":\"quit\"}\n");
-            let _ = output.flush();
-        }
-        if let Some(mut child) = self.child.lock().ok().and_then(|mut child| child.take()) {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.shutdown();
     }
 }
 
 pub struct HostService {
     data: Arc<Mutex<HostData>>,
     bridge: Arc<BridgeClient>,
+    activity: Arc<(Mutex<u64>, Condvar)>,
+    shutting_down: Arc<AtomicBool>,
 }
 
 impl HostService {
@@ -462,26 +552,69 @@ impl HostService {
             },
         }));
         let (bridge, events) = BridgeClient::new(bridge_exe);
+        let activity = Arc::new((Mutex::new(0u64), Condvar::new()));
+        let shutting_down = Arc::new(AtomicBool::new(false));
         dispatch_rumble_events(events, data.clone());
 
         let init_bridge = bridge.clone();
+        let init_activity = activity.clone();
         thread::Builder::new()
             .name("controlon-driver-init".into())
             .spawn(move || {
                 let _ = init_bridge.initialize_and_firewall();
+                notify_activity(&init_activity);
             })
             .ok();
 
         let listener = TcpListener::bind(("0.0.0.0", PORT))
             .map_err(|error| format!("ControlON could not listen on port {PORT}: {error}"))?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|error| format!("Could not configure the local network listener: {error}"))?;
-        run_listener(listener, data.clone(), bridge.clone());
-        run_udp_discovery(data.clone());
-        run_watchdog(data.clone(), bridge.clone());
+        run_listener(
+            listener,
+            data.clone(),
+            bridge.clone(),
+            activity.clone(),
+            shutting_down.clone(),
+        );
+        run_udp_discovery(data.clone(), shutting_down.clone());
+        run_watchdog(
+            data.clone(),
+            bridge.clone(),
+            activity.clone(),
+            shutting_down.clone(),
+        );
 
-        Ok(Self { data, bridge })
+        Ok(Self {
+            data,
+            bridge,
+            activity,
+            shutting_down,
+        })
+    }
+
+    pub fn connected_count(&self) -> usize {
+        self.data.lock().unwrap().router.connected_count()
+    }
+
+    pub fn shutdown(&self) {
+        self.shutting_down.store(true, Ordering::Release);
+        notify_activity(&self.activity);
+        let routes: Vec<(usize, Sender<WriterMsg>)> = {
+            let mut state = self.data.lock().unwrap();
+            let drained: Vec<_> = state.live.drain().collect();
+            for (phone, route) in &drained {
+                let _ = state.router.detach(*phone, route.session);
+            }
+            drained
+                .into_iter()
+                .map(|(_, route)| (route.slot, route.writer))
+                .collect()
+        };
+        for (slot, writer) in routes {
+            let _ = writer.send(WriterMsg::Shutdown);
+            self.bridge.disconnect_player(slot);
+        }
+        let _ = persist_files(&self.data);
+        self.bridge.shutdown();
     }
 
     pub fn update_data_dir(&self, data_dir: &Path) -> Result<(), String> {
@@ -554,7 +687,7 @@ impl HostService {
             expires_at: Instant::now() + PAIRING_LIFETIME,
         });
         let code = encode_hex(&code);
-        let addresses = local_ipv4s();
+        let addresses = refresh_local_ipv4s();
         let primary = addresses
             .first()
             .cloned()
@@ -588,7 +721,7 @@ impl HostService {
 
     pub fn disconnect_slot(&self, slot: usize) -> Result<(), String> {
         let slot_id = SlotId::new(slot).ok_or_else(|| "Invalid player slot.".to_owned())?;
-        let cancel = {
+        let writer = {
             let mut state = self.data.lock().unwrap();
             let status = state.router.status(slot_id);
             let Some(phone) = status.phone else {
@@ -596,12 +729,13 @@ impl HostService {
             };
             state.live.remove(&phone).map(|route| {
                 let _ = state.router.detach(phone, route.session);
-                route.cancel
+                route.writer
             })
         };
-        if let Some(cancel) = cancel {
-            let _ = cancel.send(());
+        if let Some(writer) = writer {
+            let _ = writer.send(WriterMsg::Shutdown);
             self.bridge.disconnect_player(slot);
+            notify_activity(&self.activity);
             persist_files(&self.data)?;
         }
         Ok(())
@@ -632,20 +766,20 @@ impl HostService {
                 .values()
                 .find(|route| route.slot == slot)
                 .ok_or_else(|| format!("Player {} is not connected.", slot + 1))?;
-            route.rumble.clone()
+            route.writer.clone()
         };
         route_tx
-            .send(Rumble {
+            .send(WriterMsg::Rumble(Rumble {
                 low_frequency: 45_000,
                 high_frequency: 36_000,
-            })
+            }))
             .map_err(|_| "Could not reach connected phone.".to_owned())?;
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(220));
-            let _ = route_tx.send(Rumble {
+            let _ = route_tx.send(WriterMsg::Rumble(Rumble {
                 low_frequency: 0,
                 high_frequency: 0,
-            });
+            }));
         });
         Ok(())
     }
@@ -691,6 +825,13 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
         .map_err(|error| format!("Could not replace paired-phone list: {error}"))
 }
 
+fn notify_activity(activity: &Arc<(Mutex<u64>, Condvar)>) {
+    let (lock, cv) = &**activity;
+    let mut seq = lock.lock().unwrap();
+    *seq = seq.wrapping_add(1);
+    cv.notify_all();
+}
+
 fn dispatch_rumble_events(events: Receiver<BridgeEvent>, data: Arc<Mutex<HostData>>) {
     thread::Builder::new()
         .name("controlon-rumble-route".into())
@@ -698,17 +839,17 @@ fn dispatch_rumble_events(events: Receiver<BridgeEvent>, data: Arc<Mutex<HostDat
             while let Ok(BridgeEvent::Rumble { slot, low, high }) = events.recv() {
                 let state = data.lock().unwrap();
                 if let Some(route) = state.live.values().find(|route| route.slot == slot) {
-                    let _ = route.rumble.send(Rumble {
+                    let _ = route.writer.send(WriterMsg::Rumble(Rumble {
                         low_frequency: low,
                         high_frequency: high,
-                    });
+                    }));
                 }
             }
         })
         .ok();
 }
 
-fn run_udp_discovery(data: Arc<Mutex<HostData>>) {
+fn run_udp_discovery(data: Arc<Mutex<HostData>>, shutting_down: Arc<AtomicBool>) {
     thread::Builder::new()
         .name("controlon-udp-discovery".into())
         .spawn(move || {
@@ -718,10 +859,19 @@ fn run_udp_discovery(data: Arc<Mutex<HostData>>) {
             let _ = socket.set_broadcast(true);
             let mut buf = [0u8; 256];
             loop {
+                if shutting_down.load(Ordering::Acquire) {
+                    break;
+                }
                 let Ok((len, from)) = socket.recv_from(&mut buf) else {
+                    if shutting_down.load(Ordering::Acquire) {
+                        break;
+                    }
                     thread::sleep(Duration::from_millis(100));
                     continue;
                 };
+                if shutting_down.load(Ordering::Acquire) {
+                    break;
+                }
                 let Ok(text) = std::str::from_utf8(&buf[..len]) else {
                     continue;
                 };
@@ -758,14 +908,27 @@ fn run_udp_discovery(data: Arc<Mutex<HostData>>) {
         .ok();
 }
 
-fn run_listener(listener: TcpListener, data: Arc<Mutex<HostData>>, bridge: Arc<BridgeClient>) {
+fn run_listener(
+    listener: TcpListener,
+    data: Arc<Mutex<HostData>>,
+    bridge: Arc<BridgeClient>,
+    activity: Arc<(Mutex<u64>, Condvar)>,
+    shutting_down: Arc<AtomicBool>,
+) {
     thread::Builder::new()
         .name("controlon-lan-listener".into())
         .spawn(move || {
             let attempts = Arc::new(AtomicUsize::new(0));
             loop {
+                if shutting_down.load(Ordering::Acquire) {
+                    break;
+                }
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        if shutting_down.load(Ordering::Acquire) {
+                            drop(stream);
+                            break;
+                        }
                         if attempts.fetch_add(1, Ordering::Relaxed) >= MAX_CONNECTION_ATTEMPTS {
                             attempts.fetch_sub(1, Ordering::Relaxed);
                             drop(stream);
@@ -773,19 +936,22 @@ fn run_listener(listener: TcpListener, data: Arc<Mutex<HostData>>, bridge: Arc<B
                         }
                         let data = data.clone();
                         let bridge = bridge.clone();
+                        let activity = activity.clone();
                         let attempts = attempts.clone();
                         thread::Builder::new()
                             .name("controlon-phone-peer".into())
                             .spawn(move || {
-                                handle_connection(stream, data, bridge);
+                                handle_connection(stream, data, bridge, activity);
                                 attempts.fetch_sub(1, Ordering::Relaxed);
                             })
                             .ok();
                     }
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(20))
+                    Err(_) => {
+                        if shutting_down.load(Ordering::Acquire) {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(250));
                     }
-                    Err(_) => thread::sleep(Duration::from_millis(250)),
                 }
             }
         })
@@ -801,7 +967,12 @@ fn send_plaintext_error(stream: &mut TcpStream, message: &str) {
     let _ = stream.flush();
 }
 
-fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: Arc<BridgeClient>) {
+fn handle_connection(
+    mut stream: TcpStream,
+    data: Arc<Mutex<HostData>>,
+    bridge: Arc<BridgeClient>,
+    activity: Arc<(Mutex<u64>, Condvar)>,
+) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(8)));
@@ -862,17 +1033,17 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
         };
 
         // If the phone already had a live session (e.g. abrupt drop), replace it cleanly.
-        let stale_cancel = {
+        let stale_writer = {
             let mut state = data.lock().unwrap();
             if let Some(existing) = state.live.remove(&phone) {
                 let _ = state.router.detach(phone, existing.session);
-                Some((existing.slot, existing.cancel))
+                Some((existing.slot, existing.writer))
             } else {
                 None
             }
         };
-        if let Some((old_slot, cancel)) = stale_cancel {
-            let _ = cancel.send(());
+        if let Some((old_slot, writer)) = stale_writer {
+            let _ = writer.send(WriterMsg::Shutdown);
             bridge.disconnect_player(old_slot);
             thread::sleep(Duration::from_millis(60));
         }
@@ -978,8 +1149,7 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
             }
         }
 
-        let (rumble_tx, rumble_rx) = mpsc::channel();
-        let (cancel_tx, cancel_rx) = mpsc::channel();
+        let (writer_tx, writer_rx) = mpsc::channel();
         {
             let mut state = data.lock().unwrap();
             state.live.insert(
@@ -987,11 +1157,11 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
                 LiveRoute {
                     session,
                     slot,
-                    rumble: rumble_tx,
-                    cancel: cancel_tx,
+                    writer: writer_tx.clone(),
                 },
             );
         }
+        notify_activity(&activity);
 
         let mut reader_stream = stream.try_clone().map_err(|error| error.to_string())?;
         let _ = reader_stream.set_read_timeout(None);
@@ -999,10 +1169,10 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
             stream.try_clone().map_err(|error| error.to_string())?,
         ));
         let peer = Arc::new(Mutex::new(host_peer));
-        let (done_tx, done_rx) = mpsc::channel();
         let reader_data = data.clone();
         let reader_bridge = bridge.clone();
         let reader_peer = peer.clone();
+        let reader_done = writer_tx.clone();
         let reader = thread::Builder::new()
             .name(format!("controlon-input-{slot}"))
             .spawn(move || {
@@ -1020,13 +1190,13 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
                         Err(_) => break,
                     }
                 }
-                let _ = done_tx.send(());
+                let _ = reader_done.send(WriterMsg::Shutdown);
             })
             .map_err(|error| error.to_string())?;
 
-        loop {
-            match rumble_rx.recv_timeout(Duration::from_millis(20)) {
-                Ok(rumble) => {
+        while let Ok(msg) = writer_rx.recv() {
+            match msg {
+                WriterMsg::Rumble(rumble) => {
                     let packet = {
                         let mut session_peer = peer.lock().unwrap();
                         let mut state = data.lock().unwrap();
@@ -1039,13 +1209,7 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
                         }
                     }
                 }
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => {}
-            }
-            if !matches!(done_rx.try_recv(), Err(TryRecvError::Empty))
-                || !matches!(cancel_rx.try_recv(), Err(TryRecvError::Empty))
-            {
-                break;
+                WriterMsg::Shutdown => break,
             }
         }
         let _ = writer_stream
@@ -1069,6 +1233,7 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
         if disconnected {
             bridge.disconnect_player(slot);
         }
+        notify_activity(&activity);
         persist_files(&data)?;
         Ok(())
     })();
@@ -1079,34 +1244,83 @@ fn handle_connection(mut stream: TcpStream, data: Arc<Mutex<HostData>>, bridge: 
     }
 }
 
-fn run_watchdog(data: Arc<Mutex<HostData>>, bridge: Arc<BridgeClient>) {
+fn run_watchdog(
+    data: Arc<Mutex<HostData>>,
+    bridge: Arc<BridgeClient>,
+    activity: Arc<(Mutex<u64>, Condvar)>,
+    shutting_down: Arc<AtomicBool>,
+) {
+    const BRIDGE_IDLE_GRACE: Duration = Duration::from_secs(12);
     thread::Builder::new()
         .name("controlon-input-watchdog".into())
-        .spawn(move || loop {
-            thread::sleep(Duration::from_millis(100));
-            let expired = {
-                let mut state = data.lock().unwrap();
-                state.router.expire(monotonic_ms(), INPUT_TIMEOUT)
-            };
-            for route in expired {
-                let (cancel, current) = {
+        .spawn(move || {
+            let mut idle_since: Option<Instant> = None;
+            loop {
+                if shutting_down.load(Ordering::Acquire) {
+                    break;
+                }
+                let expired = {
                     let mut state = data.lock().unwrap();
-                    let current = state
-                        .live
-                        .get(&route.phone)
-                        .is_some_and(|live| live.session == route.session);
-                    let cancel = if current {
-                        state.live.remove(&route.phone).map(|live| live.cancel)
-                    } else {
-                        None
-                    };
-                    (cancel, current)
+                    state.router.expire(monotonic_ms(), INPUT_TIMEOUT)
                 };
-                if current {
-                    if let Some(cancel) = cancel {
-                        let _ = cancel.send(());
+                for route in expired {
+                    let (writer, current) = {
+                        let mut state = data.lock().unwrap();
+                        let current = state
+                            .live
+                            .get(&route.phone)
+                            .is_some_and(|live| live.session == route.session);
+                        let writer = if current {
+                            state.live.remove(&route.phone).map(|live| live.writer)
+                        } else {
+                            None
+                        };
+                        (writer, current)
+                    };
+                    if current {
+                        if let Some(writer) = writer {
+                            let _ = writer.send(WriterMsg::Shutdown);
+                        }
+                        bridge.disconnect_player(route.slot.index());
                     }
-                    bridge.disconnect_player(route.slot.index());
+                }
+
+                let has_live = !data.lock().unwrap().live.is_empty();
+                let (lock, cv) = &*activity;
+                let seq_guard = lock.lock().unwrap();
+                let seen_seq = *seq_guard;
+                if has_live {
+                    idle_since = None;
+                    let _ = cv
+                        .wait_timeout_while(seq_guard, Duration::from_millis(250), |seq| {
+                            *seq == seen_seq && !shutting_down.load(Ordering::Acquire)
+                        })
+                        .unwrap();
+                } else if bridge.is_running() {
+                    drop(seq_guard);
+                    let start = *idle_since.get_or_insert_with(Instant::now);
+                    let elapsed = start.elapsed();
+                    if elapsed >= BRIDGE_IDLE_GRACE {
+                        bridge.stop_if_idle();
+                        idle_since = None;
+                    } else {
+                        let remaining = BRIDGE_IDLE_GRACE - elapsed;
+                        let seq_guard = lock.lock().unwrap();
+                        let seen_seq = *seq_guard;
+                        let _ = cv
+                            .wait_timeout_while(seq_guard, remaining, |seq| {
+                                *seq == seen_seq && !shutting_down.load(Ordering::Acquire)
+                            })
+                            .unwrap();
+                    }
+                } else {
+                    idle_since = None;
+                    drop(
+                        cv.wait_while(seq_guard, |seq| {
+                            *seq == seen_seq && !shutting_down.load(Ordering::Acquire)
+                        })
+                        .unwrap(),
+                    );
                 }
             }
         })
@@ -1166,7 +1380,34 @@ fn write_frame(stream: &mut impl Write, packet: &[u8]) -> io::Result<()> {
     stream.flush()
 }
 
+type IpCache = Mutex<Option<(Instant, Vec<String>)>>;
+
+fn ip_cache() -> &'static IpCache {
+    static CACHE: OnceLock<IpCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
 fn local_ipv4s() -> Vec<String> {
+    const CACHE_TTL: Duration = Duration::from_secs(10);
+    let cell = ip_cache();
+    {
+        let guard = cell.lock().unwrap();
+        if let Some((at, ref cached)) = *guard {
+            if at.elapsed() < CACHE_TTL {
+                return cached.clone();
+            }
+        }
+    }
+    refresh_local_ipv4s()
+}
+
+fn refresh_local_ipv4s() -> Vec<String> {
+    let fresh = compute_local_ipv4s();
+    *ip_cache().lock().unwrap() = Some((Instant::now(), fresh.clone()));
+    fresh
+}
+
+fn compute_local_ipv4s() -> Vec<String> {
     let mut ips: Vec<Ipv4Addr> = Vec::new();
     for probe in ["8.8.8.8:80", "192.168.1.1:80", "10.0.0.1:80"] {
         if let Ok(socket) = UdpSocket::bind("0.0.0.0:0") {
@@ -1310,6 +1551,65 @@ fn is_process_elevated() -> bool {
     true
 }
 
-// Keep unused AtomicBool warning away when compiled cleanly
-#[allow(dead_code)]
-fn _unused_atomic(_: &AtomicBool) {}
+fn write_input_json(buf: &mut Vec<u8>, slot: usize, gamepad: GamepadState) -> io::Result<()> {
+    buf.clear();
+    writeln!(
+        buf,
+        "{{\"type\":\"input\",\"slot\":{slot},\"buttons\":{},\"leftX\":{},\"leftY\":{},\"rightX\":{},\"rightY\":{},\"leftTrigger\":{},\"rightTrigger\":{}}}",
+        gamepad.buttons,
+        gamepad.left_x,
+        gamepad.left_y,
+        gamepad.right_x,
+        gamepad.right_y,
+        gamepad.left_trigger,
+        gamepad.right_trigger
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_input_json_formats_valid_bridge_line() {
+        let mut buf = Vec::new();
+        let pad = GamepadState {
+            buttons: 0x15,
+            left_x: -32768,
+            left_y: 32767,
+            right_x: -1200,
+            right_y: 900,
+            left_trigger: 40000,
+            right_trigger: 65535,
+        };
+        write_input_json(&mut buf, 2, pad).unwrap();
+        let text = std::str::from_utf8(&buf).unwrap();
+        assert!(text.ends_with('\n'));
+        let parsed: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+        assert_eq!(parsed["type"], "input");
+        assert_eq!(parsed["slot"], 2);
+        assert_eq!(parsed["buttons"], 0x15);
+        assert_eq!(parsed["leftX"], -32768);
+        assert_eq!(parsed["leftY"], 32767);
+        assert_eq!(parsed["rightX"], -1200);
+        assert_eq!(parsed["rightY"], 900);
+        assert_eq!(parsed["leftTrigger"], 40000);
+        assert_eq!(parsed["rightTrigger"], 65535);
+    }
+
+    #[test]
+    fn parses_slot_preference_and_hex_ids() {
+        let (name, slot) = parse_slot_preference("Pixel 9 @P3").unwrap();
+        assert_eq!(name, "Pixel 9");
+        assert_eq!(slot.index(), 2);
+        assert!(parse_slot_preference("Pixel 9").is_none());
+        assert_eq!(
+            decode_hex_16("00112233445566778899aabbccddeeff"),
+            Some([
+                0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
+                0xee, 0xff
+            ])
+        );
+        assert!(decode_hex_16("short").is_none());
+    }
+}

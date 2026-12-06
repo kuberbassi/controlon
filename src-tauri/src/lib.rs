@@ -1,26 +1,59 @@
 mod host;
 mod secret_store;
 mod settings;
+mod startup;
+mod updater;
+mod webview_opt;
 
 use host::{HostService, HostStatus, PairingInfo};
+use serde::Serialize;
 use settings::AppSettings;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
 };
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, RunEvent, State, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_updater::UpdaterExt;
 
-struct AppState {
-    quit: AtomicBool,
-    close_to_tray: AtomicBool,
-    settings: Mutex<AppSettings>,
-    app_data_dir: std::path::PathBuf,
+static MAIN_MINIMIZED: AtomicBool = AtomicBool::new(false);
+static MAIN_SPAWNING: AtomicBool = AtomicBool::new(false);
+
+pub struct AppState {
+    pub quit: AtomicBool,
+    pub close_to_tray: AtomicBool,
+    pub settings: Mutex<AppSettings>,
+    pub app_data_dir: std::path::PathBuf,
+    pub latest_update: Mutex<Option<updater::UpdateInfo>>,
+    pub tray_check_update_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StartupDiagnostics {
+    has_duplicate_machine_entry: bool,
+}
+
+fn configure_webview2_memory_args() {
+    let extra =
+        "--disk-cache-size=41943040 --media-cache-size=41943040 --disable-features=BackForwardCache";
+    let merged = match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        Ok(existing) if !existing.trim().is_empty() => format!("{existing} {extra}"),
+        _ => extra.to_owned(),
+    };
+    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
+}
+
+fn exit_app_cleanly(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.quit.store(true, Ordering::Release);
+    }
+    if let Some(host) = app.try_state::<HostService>() {
+        host.shutdown();
+    }
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -86,17 +119,26 @@ fn test_rumble(host: State<'_, HostService>, slot: usize) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn get_settings(state: State<'_, AppState>, app: tauri::AppHandle) -> Result<AppSettings, String> {
+fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
     let mut current = state.settings.lock().unwrap().clone();
-    current.start_with_windows = app
-        .autolaunch()
-        .is_enabled()
-        .map_err(|error| format!("Could not read Windows startup status: {error}"))?;
+    current.start_with_windows = startup::is_enabled()?;
     Ok(current)
 }
 
 #[tauri::command]
-fn get_app_version(app: tauri::AppHandle) -> String {
+fn get_startup_diagnostics() -> StartupDiagnostics {
+    StartupDiagnostics {
+        has_duplicate_machine_entry: startup::has_machine_run_entry(),
+    }
+}
+
+#[tauri::command]
+fn fix_duplicate_startup() -> Result<(), String> {
+    startup::remove_machine_entries_elevated()
+}
+
+#[tauri::command]
+fn get_app_version(app: AppHandle) -> String {
     format!("v{}", app.package_info().version)
 }
 
@@ -104,18 +146,9 @@ fn get_app_version(app: tauri::AppHandle) -> String {
 fn update_settings(
     state: State<'_, AppState>,
     host: State<'_, HostService>,
-    app: tauri::AppHandle,
     next: AppSettings,
 ) -> Result<AppSettings, String> {
-    if next.start_with_windows {
-        app.autolaunch()
-            .enable()
-            .map_err(|error| format!("Could not enable Windows startup: {error}"))?;
-    } else {
-        app.autolaunch()
-            .disable()
-            .map_err(|error| format!("Could not disable Windows startup: {error}"))?;
-    }
+    startup::set_enabled(next.start_with_windows)?;
 
     let data_dir = settings::save(&state.app_data_dir, &next)?;
     host.update_data_dir(&data_dir)?;
@@ -127,61 +160,90 @@ fn update_settings(
 }
 
 #[tauri::command]
-async fn check_for_updates(app: tauri::AppHandle, install: bool) -> Result<String, String> {
-    let updater = app
-        .updater()
-        .map_err(|error| format!("Updater is not configured: {error}"))?;
-    let update = updater
-        .check()
-        .await
-        .map_err(|error| format!("Could not check GitHub Releases: {error}"))?;
-    let Some(update) = update else {
-        return Ok("You are on the latest version.".into());
-    };
-    let version = update.version.clone();
-    if !install {
-        return Ok(format!("Update {version} is available on GitHub Releases."));
-    }
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|error| format!("Update {version} download failed: {error}"))?;
-    Ok(format!("Update {version} downloaded and ready on restart."))
+fn get_update_status(state: State<'_, AppState>) -> Option<updater::UpdateInfo> {
+    state.latest_update.lock().unwrap().clone()
 }
 
-fn show_main_window(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+#[tauri::command]
+async fn check_for_updates(
+    app: AppHandle,
+    install: bool,
+) -> Result<updater::UpdateCheckResult, String> {
+    updater::run_check_or_install(&app, install, true).await
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<updater::UpdateCheckResult, String> {
+    updater::run_check_or_install(&app, true, true).await
+}
+
+fn show_main_window(app: &AppHandle) {
+    MAIN_MINIMIZED.store(false, Ordering::Relaxed);
+    if app.get_webview_window("main").is_some() {
+        let app_c = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(window) = app_c.get_webview_window("main") {
+                webview_opt::resume_for_active(&window);
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+                let _ = window.emit("main-minimized", false);
+            }
+        });
         return;
     }
 
-    if let Some(config) = app.config().app.windows.first().cloned() {
-        if let Ok(builder) = WebviewWindowBuilder::from_config(app, &config) {
-            if let Ok(window) = builder.build() {
+    if MAIN_SPAWNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed)
+        .is_err()
+    {
+        return;
+    }
+
+    let Some(config) = app.config().app.windows.first().cloned() else {
+        MAIN_SPAWNING.store(false, Ordering::SeqCst);
+        return;
+    };
+
+    // Build WebviewWindow off the Win32 UI thread so WebView2 COM initialization cannot deadlock.
+    let app_spawn = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Ok(builder) = WebviewWindowBuilder::from_config(&app_spawn, &config) {
+            if let Ok(window) = builder.visible(true).build() {
                 let _ = window.show();
                 let _ = window.set_focus();
             }
         }
-    }
+        MAIN_SPAWNING.store(false, Ordering::SeqCst);
+    });
 }
 
 pub fn run() {
-    let launched_from_startup = std::env::args().any(|arg| arg == "--tray");
+    configure_webview2_memory_args();
+
+    let launched_from_startup = startup::has_tray_arg(std::env::args());
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !startup::has_tray_arg(args) {
+                show_main_window(app);
+            }
         }))
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--tray"]),
-        ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let app_data_dir = app.path().app_data_dir()?;
-            let loaded_settings = settings::load(&app_data_dir);
+            let mut loaded_settings = settings::load(&app_data_dir);
             let active_dir = settings::active_data_dir(&app_data_dir);
+
+            if !cfg!(debug_assertions) {
+                if loaded_settings.start_with_windows {
+                    let _ = startup::set_enabled(true);
+                } else {
+                    let _ = startup::cleanup_machine_entries();
+                }
+            }
+            if let Ok(enabled) = startup::is_enabled() {
+                loaded_settings.start_with_windows = enabled;
+            }
 
             let bridge_path = app
                 .path()
@@ -191,32 +253,59 @@ pub fn run() {
             let host =
                 HostService::start(active_dir, bridge_path).map_err(std::io::Error::other)?;
             app.manage(host);
+
+            let open = MenuItem::with_id(app, "open", "Open ControlON", true, None::<&str>)?;
+            let sep1 = PredefinedMenuItem::separator(app)?;
+            let check_updates = MenuItem::with_id(
+                app,
+                "check_updates",
+                "Check for Updates",
+                true,
+                None::<&str>,
+            )?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit ControlON", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &sep1, &check_updates, &sep2, &quit])?;
+
             app.manage(AppState {
                 quit: AtomicBool::new(false),
                 close_to_tray: AtomicBool::new(loaded_settings.close_to_tray),
                 settings: Mutex::new(loaded_settings.clone()),
                 app_data_dir,
+                latest_update: Mutex::new(None),
+                tray_check_update_item: Mutex::new(Some(check_updates)),
             });
 
             if !(launched_from_startup && loaded_settings.start_in_tray) {
                 if let Some(config) = app.config().app.windows.first().cloned() {
                     WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
                 }
+            } else {
+                webview_opt::trim_process_tree(true);
             }
 
-            let open = MenuItem::with_id(app, "open", "Open ControlON", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit ControlON", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
             let mut tray = TrayIconBuilder::with_id("controlon-tray")
                 .tooltip("ControlON is ready")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main_window(app),
-                    "quit" => {
-                        app.state::<AppState>().quit.store(true, Ordering::Release);
-                        app.exit(0);
+                    "check_updates" => {
+                        let app_c = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let has_cached = app_c
+                                .try_state::<AppState>()
+                                .and_then(|st| {
+                                    st.latest_update
+                                        .lock()
+                                        .ok()
+                                        .and_then(|g| g.as_ref().map(|i| i.update_available))
+                                })
+                                .unwrap_or(false);
+                            let _ = updater::run_check_or_install(&app_c, has_cached, true).await;
+                        });
                     }
+                    "quit" => exit_app_cleanly(app),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -236,7 +325,74 @@ pub fn run() {
                 tray = tray.icon(icon);
             }
             tray.build(app)?;
+
+            updater::spawn_background_loop(app.handle().clone());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                WindowEvent::Destroyed => {
+                    MAIN_MINIMIZED.store(false, Ordering::Relaxed);
+                    MAIN_SPAWNING.store(false, Ordering::SeqCst);
+                    let app = window.app_handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        let idle = app
+                            .try_state::<HostService>()
+                            .map(|h| h.connected_count() == 0)
+                            .unwrap_or(true);
+                        webview_opt::trim_process_tree(idle);
+                    });
+                }
+                WindowEvent::CloseRequested { .. } => {
+                    MAIN_MINIMIZED.store(false, Ordering::Relaxed);
+                    let app = window.app_handle();
+                    let state = app.state::<AppState>();
+                    let keep_tray = !state.quit.load(Ordering::Acquire)
+                        && state.close_to_tray.load(Ordering::Acquire);
+                    if !keep_tray {
+                        state.quit.store(true, Ordering::Release);
+                        app.state::<HostService>().shutdown();
+                    }
+                    // When keep_tray is true, allow the WebView2 window to destroy so renderer/GPU
+                    // memory drops to zero; RunEvent::ExitRequested keeps the host alive in tray.
+                }
+                WindowEvent::Resized(_) => {
+                    let is_min = window.is_minimized().unwrap_or(false);
+                    let was_min = MAIN_MINIMIZED.swap(is_min, Ordering::Relaxed);
+                    if is_min != was_min {
+                        let _ = window.emit("main-minimized", is_min);
+                        if is_min {
+                            let app = window.app_handle().clone();
+                            tauri::async_runtime::spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_millis(160)).await;
+                                if !MAIN_MINIMIZED.load(Ordering::Relaxed) {
+                                    return;
+                                }
+                                let app_c = app.clone();
+                                let _ = app.run_on_main_thread(move || {
+                                    if let Some(w) = app_c.get_webview_window("main") {
+                                        if w.is_minimized().unwrap_or(false) {
+                                            webview_opt::suspend_for_idle(&w);
+                                            let idle = app_c
+                                                .try_state::<HostService>()
+                                                .map(|h| h.connected_count() == 0)
+                                                .unwrap_or(true);
+                                            webview_opt::trim_process_tree(idle);
+                                        }
+                                    }
+                                });
+                            });
+                        } else if let Some(w) = window.app_handle().get_webview_window("main") {
+                            webview_opt::resume_for_active(&w);
+                        }
+                    }
+                }
+                _ => {}
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_host_status,
@@ -247,29 +403,31 @@ pub fn run() {
             forget_phone,
             test_rumble,
             get_settings,
+            get_startup_diagnostics,
+            fix_duplicate_startup,
             get_app_version,
             update_settings,
-            check_for_updates
+            get_update_status,
+            check_for_updates,
+            install_update
         ])
         .build(tauri::generate_context!())
         .expect("failed to build ControlON");
 
     app.run(|app, event| {
-        if let RunEvent::WindowEvent {
-            label,
-            event: tauri::WindowEvent::CloseRequested { api, .. },
-            ..
-        } = event
-        {
-            let state = app.state::<AppState>();
-            if label == "main"
-                && !state.quit.load(Ordering::Acquire)
-                && state.close_to_tray.load(Ordering::Acquire)
-            {
-                api.prevent_close();
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.hide();
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() {
+                if let Some(state) = app.try_state::<AppState>() {
+                    if !state.quit.load(Ordering::Acquire)
+                        && state.close_to_tray.load(Ordering::Acquire)
+                    {
+                        api.prevent_exit();
+                        return;
+                    }
                 }
+            }
+            if let Some(host) = app.try_state::<HostService>() {
+                host.shutdown();
             }
         }
     });
