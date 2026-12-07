@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private var rumbleEnabled = true
     private var rumbleStrength = 1.0f
     private var touchHapticsEnabled = true
+    private var maxHapticsEnabled = true
+    private var touchHapticStrength = 1.0f
     private var gyroTarget = GyroTarget.OFF
     private var gyroSensitivity = 1.6f
 
@@ -117,6 +119,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             floatingStick = prefs.getBoolean("floating_stick", false)
             gyroTarget = this@MainActivity.gyroTarget
             gyroHapticsEnabled = touchHapticsEnabled
+            maxHapticsEnabled = this@MainActivity.maxHapticsEnabled
         }
         client = ControllerClient(pairingStore, pad, this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -240,10 +243,12 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val prefs = getPreferences(Context.MODE_PRIVATE)
         rumbleEnabled = prefs.getBoolean("haptics", true)
         rumbleStrength = prefs.getFloat("rumble_strength", 1.0f)
-        touchHapticsEnabled = prefs.getBoolean("touch_haptics", true)
-        gyroSensitivity = prefs.getFloat("gyro_sens", 1.6f).let { if (it.isFinite()) it.coerceIn(0.5f, 3.5f) else 1.6f }
-        rumbleStrength = prefs.getFloat("rumble_strength", 1.0f)
             .let { if (it.isFinite()) it.coerceIn(0f, 1f) else 1.0f }
+        touchHapticsEnabled = prefs.getBoolean("touch_haptics", true)
+        maxHapticsEnabled = prefs.getBoolean("max_haptics", true)
+        touchHapticStrength = prefs.getFloat("touch_haptic_strength", 1.0f)
+            .let { if (it.isFinite()) it.coerceIn(0.25f, 1.0f) else 1.0f }
+        gyroSensitivity = prefs.getFloat("gyro_sens", 1.6f).let { if (it.isFinite()) it.coerceIn(0.5f, 3.5f) else 1.6f }
         gyroBiasX = prefs.getFloat("gyro_bias_x", 0f).let { if (it.isFinite()) it else 0f }
         gyroBiasY = prefs.getFloat("gyro_bias_y", 0f).let { if (it.isFinite()) it else 0f }
         gyroTarget = GyroTarget.entries.getOrElse(prefs.getInt("gyro_target", 0)) { GyroTarget.OFF }
@@ -351,7 +356,11 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                         target.animate().cancel()
                         target.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
                         if (event.actionMasked == MotionEvent.ACTION_UP && target.isEnabled && touchHapticsEnabled) {
-                            target.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            if (maxHapticsEnabled) {
+                                triggerTouchTick(isDrag = true)
+                            } else {
+                                target.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            }
                         }
                     }
                 }
@@ -645,12 +654,24 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         addSettingsSwitch(
             content,
             "Touch haptics",
-            "Light taps for menus, controls, sliders, and gyro movement.",
+            "Vibrate when pressing or sliding across buttons, sticks, and triggers.",
             touchHapticsEnabled,
         ) { enabled ->
             touchHapticsEnabled = enabled
             pad.gyroHapticsEnabled = enabled
             prefs.edit().putBoolean("touch_haptics", enabled).apply()
+            if (enabled) triggerTouchTick(isDrag = false)
+        }
+        addSettingsSwitch(
+            content,
+            "Maximum haptic boost",
+            "Drive weak motors at full power and bypass touch damping for easy button finding.",
+            maxHapticsEnabled,
+        ) { enabled ->
+            maxHapticsEnabled = enabled
+            pad.maxHapticsEnabled = enabled
+            prefs.edit().putBoolean("max_haptics", enabled).apply()
+            if (enabled && touchHapticsEnabled) triggerTouchTick(isDrag = false)
         }
         addSettingsSwitch(
             content,
@@ -767,6 +788,17 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             { value -> "${formatSetting(value)}×" },
             "curve",
         ) { value -> pad.stickCurve = value }
+
+        addSliderSetting(
+            content,
+            "Touch haptic strength",
+            touchHapticStrength,
+            0.25f,
+            1f,
+            0.05f,
+            { value -> "${(value * 100).toInt()}%" },
+            "touch_haptic_strength",
+        ) { value -> touchHapticStrength = value }
 
         addSliderSetting(
             content,
@@ -967,7 +999,11 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                     getPreferences(Context.MODE_PRIVATE).edit().putFloat(preferenceKey, next).apply()
                     val now = SystemClock.elapsedRealtime()
                     if (touchHapticsEnabled && now - lastHapticAt >= 72L) {
-                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        if (maxHapticsEnabled) {
+                            triggerTouchTick(isDrag = true)
+                        } else {
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
                         lastHapticAt = now
                     }
                 }
@@ -1073,6 +1109,12 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         client.notifyInputChanged()
         if (buttonPressed && touchHapticsEnabled) {
             triggerTouchTick(isDragTick)
+        }
+    }
+
+    override fun onGyroHapticTick() {
+        if (touchHapticsEnabled) {
+            triggerTouchTick(isDrag = true)
         }
     }
 
@@ -1228,10 +1270,20 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             stopRumble()
             return
         }
-        // Boost curve so medium game rumble drives phone motors strongly, up to max 255
-        val boosted = Math.pow(rawStrength, 0.45)
+        // Boost curve so medium/light game rumble drives even weak phone motors strongly
+        val boosted = if (maxHapticsEnabled) {
+            Math.pow(rawStrength, 0.38)
+        } else {
+            Math.pow(rawStrength, 0.45)
+        }
         val strength = (boosted * rumbleStrength).coerceIn(0.0, 1.0)
-        val amplitude = (strength * 255).toInt().coerceIn(0, 255)
+        val amplitude = if (strength <= 0.0) {
+            0
+        } else if (maxHapticsEnabled) {
+            (180.0 + strength * 75.0).toInt().coerceIn(180, 255)
+        } else {
+            (strength * 255.0).toInt().coerceIn(0, 255)
+        }
         if (amplitude == 0) {
             stopRumble()
             return
@@ -1244,7 +1296,11 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         lastRumbleAt = now
         lastRumbleAmp = amplitude
         val motor = vibrator()
-        val duration = (250L * strength).toLong().coerceIn(20L, 250L)
+        val duration = if (maxHapticsEnabled) {
+            (120L + (200L * strength).toLong()).coerceIn(120L, 320L)
+        } else {
+            (250L * strength).toLong().coerceIn(20L, 250L)
+        }
         val effect = if (motor.hasAmplitudeControl()) {
             VibrationEffect.createOneShot(duration, amplitude)
         } else {
@@ -1264,8 +1320,16 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             Toast.makeText(this, "Increase rumble strength to test vibration.", Toast.LENGTH_SHORT).show()
             return
         }
-        val amplitude = (rumbleStrength * 255).toInt().coerceIn(1, 255)
-        val duration = (300L * rumbleStrength).toLong().coerceIn(20L, 300L)
+        val amplitude = if (maxHapticsEnabled) {
+            (195f + 60f * rumbleStrength).toInt().coerceIn(195, 255)
+        } else {
+            (rumbleStrength * 255).toInt().coerceIn(1, 255)
+        }
+        val duration = if (maxHapticsEnabled) {
+            (160L + (160L * rumbleStrength).toLong()).coerceIn(160L, 320L)
+        } else {
+            (300L * rumbleStrength).toLong().coerceIn(20L, 300L)
+        }
         val effect = if (motor.hasAmplitudeControl()) {
             VibrationEffect.createOneShot(duration, amplitude)
         } else {
@@ -1277,9 +1341,22 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private fun triggerTouchTick(isDrag: Boolean = false) {
         val motor = vibrator()
         if (!motor.hasVibrator()) return
-        val duration = if (isDrag) 8L else 16L
+        val scale = touchHapticStrength.coerceIn(0.25f, 1.0f)
+        val duration = if (maxHapticsEnabled) {
+            if (isDrag) (20f * scale).toLong().coerceIn(10L, 22L)
+            else (36f * scale).toLong().coerceIn(18L, 38L)
+        } else {
+            if (isDrag) (12f * scale).toLong().coerceIn(7L, 14L)
+            else (20f * scale).toLong().coerceIn(10L, 22L)
+        }
         val amp = if (motor.hasAmplitudeControl()) {
-            if (isDrag) 100 else 180
+            if (maxHapticsEnabled) {
+                if (isDrag) (200f + 55f * scale).toInt().coerceIn(190, 255)
+                else (230f + 25f * scale).toInt().coerceIn(220, 255)
+            } else {
+                if (isDrag) (120f + 50f * scale).toInt().coerceIn(110, 170)
+                else (160f + 65f * scale).toInt().coerceIn(140, 225)
+            }
         } else {
             VibrationEffect.DEFAULT_AMPLITUDE
         }
@@ -1290,14 +1367,25 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val motor = vibrator()
         if (!motor.hasVibrator()) return
         if (Build.VERSION.SDK_INT >= 33) {
+            val usage = if (maxHapticsEnabled) {
+                VibrationAttributes.USAGE_ALARM
+            } else {
+                VibrationAttributes.USAGE_TOUCH
+            }
             val attrs = VibrationAttributes.Builder()
-                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                .setUsage(usage)
                 .build()
             motor.vibrate(effect, attrs)
         } else {
             @Suppress("DEPRECATION")
+            val audioUsage = if (maxHapticsEnabled) {
+                AudioAttributes.USAGE_ALARM
+            } else {
+                AudioAttributes.USAGE_GAME
+            }
+            @Suppress("DEPRECATION")
             val audioAttrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_GAME)
+                .setUsage(audioUsage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             @Suppress("DEPRECATION")

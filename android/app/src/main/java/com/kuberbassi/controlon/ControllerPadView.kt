@@ -11,7 +11,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
@@ -62,6 +61,7 @@ private object PadPalette {
 class ControllerPadView(context: Context) : View(context) {
     interface Listener {
         fun onPadInputChanged(buttonPressed: Boolean, isDragTick: Boolean = false)
+        fun onGyroHapticTick() {}
     }
 
     var listener: Listener? = null
@@ -72,6 +72,7 @@ class ControllerPadView(context: Context) : View(context) {
     var floatingStick: Boolean = false
     var gyroTarget: GyroTarget = GyroTarget.OFF
     var gyroHapticsEnabled: Boolean = true
+    var maxHapticsEnabled: Boolean = true
 
     // Layout edit mode
     var editLayoutMode: Boolean = false
@@ -225,7 +226,7 @@ class ControllerPadView(context: Context) : View(context) {
                 (yZone != lastGyroHapticYZone && yZone != 0)
             val now = SystemClock.elapsedRealtime()
             if (enteredBand && now - lastGyroHapticAt >= 120L) {
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                listener?.onGyroHapticTick()
                 lastGyroHapticAt = now
             }
             lastGyroHapticXZone = xZone
@@ -1053,7 +1054,8 @@ class ControllerPadView(context: Context) : View(context) {
                 if (bucket != lastLeftTriggerBucket) {
                     lastLeftTriggerBucket = bucket
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastAnalogTickAt >= 72L) {
+                    val cooldown = if (maxHapticsEnabled) 50L else 72L
+                    if (now - lastAnalogTickAt >= cooldown) {
                         lastAnalogTickAt = now
                         pendingDragHaptic = true
                     }
@@ -1065,7 +1067,8 @@ class ControllerPadView(context: Context) : View(context) {
                 if (bucket != lastRightTriggerBucket) {
                     lastRightTriggerBucket = bucket
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastAnalogTickAt >= 72L) {
+                    val cooldown = if (maxHapticsEnabled) 50L else 72L
+                    if (now - lastAnalogTickAt >= cooldown) {
                         lastAnalogTickAt = now
                         pendingDragHaptic = true
                     }
@@ -1107,7 +1110,8 @@ class ControllerPadView(context: Context) : View(context) {
             val hitRim = curMag >= 0.96f && prevMag < 0.96f
             if (dist >= 0.22f || hitRim) {
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastAnalogTickAt >= 72L) {
+                val cooldown = if (maxHapticsEnabled) 50L else 72L
+                if (now - lastAnalogTickAt >= cooldown) {
                     lastAnalogTickAt = now
                     lastLeftStickTickX = dx; lastLeftStickTickY = dy
                     pendingDragHaptic = true
@@ -1121,7 +1125,8 @@ class ControllerPadView(context: Context) : View(context) {
             val hitRim = curMag >= 0.96f && prevMag < 0.96f
             if (dist >= 0.22f || hitRim) {
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastAnalogTickAt >= 72L) {
+                val cooldown = if (maxHapticsEnabled) 50L else 72L
+                if (now - lastAnalogTickAt >= cooldown) {
                     lastAnalogTickAt = now
                     lastRightStickTickX = dx; lastRightStickTickY = dy
                     pendingDragHaptic = true
