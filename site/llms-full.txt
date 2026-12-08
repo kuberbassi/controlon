@@ -1,24 +1,73 @@
-# ControlON — Full Technical & Author Reference
+# ControlON — Technical & Author Reference
 
 ## Overview
-ControlON turns an Android phone into a native Xbox 360 (XInput) controller for Windows over a local Wi-Fi network.
 
-## Architecture
-- **Android Client (`android/`)**: Kotlin app using a custom `ControllerPadView` Canvas, `SensorManager` gyroscope, `VibrationEffect` haptics, and JNI bindings to `controlon-core`.
-- **Core Protocol (`controlon-core/`)**: Rust crate implementing `CON1` binary framing, per-session AES-256-GCM encryption (`SessionCipher`), and `ControllerRouter` for up to 4 simultaneous player slots.
-- **Windows Host (`src-tauri/` + `windows/`)**: Tauri v2 + Rust desktop companion that manages pairing, UDP discovery (`CON1_DISCOVER`), TCP sessions, and a .NET 10 `Nefarius.ViGEm.Client` helper (`ControlON.ViGEmHost.exe`) driving ViGEmBus.
-- **Auto-Updates**: Tauri updater on Windows and forced GitHub Releases check on Android.
+ControlON turns Android phones into virtual Xbox 360 (XInput) controllers for
+Windows games over a local Wi-Fi network. It supports up to four independently
+assigned phones. The PC receives ordinary gamepad state through ViGEmBus;
+touch controls and motion sensors are processed on Android.
 
-## Downloads
-- Latest Release: https://github.com/kuberbassi/controlon/releases/latest
-- Windows Installer: `ControlON-Windows-x64-setup.exe`
+## End-to-end architecture
+
+1. Android touch controls produce button bits, signed stick axes and trigger
+   values. Optional gyro aim or tilt steering is mapped to a selected stick,
+   deadzoned, shaped by a response curve and clamped to the axis range.
+2. The Android app and Windows host use the shared Rust `controlon-core` to
+   encode and validate CON1 messages. A phone connects to the host over TCP;
+   UDP is used separately for local host discovery.
+3. A first connection authenticates with a one-time pairing secret. The phone
+   and host derive a persistent device secret. Later sessions derive fresh
+   directional AES-256-GCM keys from that secret and fresh connection nonces.
+4. The host binds each authenticated phone identity to its stable player slot.
+   Input is forwarded to a local .NET bridge, which updates that slot's virtual
+   Xbox 360 controller through ViGEmBus.
+5. Games read the virtual device as XInput. Rumble travels from ViGEmBus through
+   the host and the matching encrypted phone session to Android vibration.
+
+The host protects paired-phone secrets with Windows DPAPI; Android protects its
+device secret with an Android Keystore-backed AES-GCM key. The network path has
+no cloud relay. See `ARCHITECTURE.md` and `PROTOCOL.md` for details.
+
+## Four-player isolation and recovery
+
+Player slots are associated with paired phone identities rather than socket
+arrival order. Phones reconnecting in a different order retain their slots.
+Each authenticated input and rumble route remains on that player's controller
+and session. A disconnect or heartbeat timeout releases held controls and
+returns the virtual pad to neutral, while preserving the pairing. The current
+client reports disconnection; it does not claim silent automatic background
+reconnection.
+
+## Reliability and performance
+
+The phone sends a full input snapshot when state changes and sends heartbeats
+while idle. The host rejects invalid or stale session traffic. TCP retransmits
+lost transport data, but network congestion, scheduling, hardware and the game
+affect responsiveness. No representative end-to-end input latency measurement
+is published; protocol cadence must not be presented as a latency benchmark.
+
+## Downloads and requirements
+
+- Latest release: https://github.com/kuberbassi/controlon/releases/latest
+- Windows installer: `ControlON-Windows-x64-setup.exe`
 - Android APK: `ControlON-Android.apk`
-- Required Windows driver: [ViGEmBus 1.22.0 installer](https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe). It is installed separately, is not bundled with ControlON, and the upstream project is archived.
-- The website provides separate GitHub download buttons for the ControlON Windows installer and the required ViGEmBus driver.
+- Required separate driver: ViGEmBus 1.22.0,
+  https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe
+- Supported OS: Windows 10/11 x64 and Android 9.0+
 
-## About the Author
-- **Name**: Kuber Bassi
-- **Role**: Developer of ControlON
-- **Website**: https://kuberbassi.com
-- **Email**: me@kuberbassi.com
-- **GitHub**: https://github.com/kuberbassi
+ViGEmBus is not included in the installer and its upstream project is archived.
+Install it separately before using the Windows companion.
+
+## Validation limits
+
+Rust tests exercise session encryption, message validation, slot ownership,
+reconnect ordering, timeout release and independent rumble routing. They do not
+establish physical-device gameplay, compatibility with every game, or a measured
+latency figure. Follow `docs/LOCAL_TESTING.md` for practical device checks.
+
+## About the author
+
+- Name: Kuber Bassi
+- Website: https://kuberbassi.com/
+- Email: me@kuberbassi.com
+- GitHub: https://github.com/kuberbassi

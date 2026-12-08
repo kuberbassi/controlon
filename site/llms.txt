@@ -1,21 +1,38 @@
 # ControlON
 
-> Turn your Android phone into a native Xbox 360 controller for Windows over local Wi-Fi — encrypted, low-latency, with real-time game rumble.
+ControlON turns Android phones into virtual Xbox 360 (XInput) controllers for
+Windows games over local Wi-Fi.
 
 - Website: https://controlon.kuberbassi.com/
 - GitHub: https://github.com/kuberbassi/controlon
 - Releases: https://github.com/kuberbassi/controlon/releases/latest
+- Architecture: https://github.com/kuberbassi/controlon/blob/main/ARCHITECTURE.md
+- CON1 protocol: https://github.com/kuberbassi/controlon/blob/main/PROTOCOL.md
 
-## About the Developer
-- Kuber Bassi develops ControlON.
-- Website: https://kuberbassi.com/
+## How it works
+
+Android touch and optional motion input become a gamepad state. The Android
+client and Windows host use the shared Rust `controlon-core` and CON1 protocol
+over an encrypted local TCP session. The Windows host forwards the state to a
+.NET ViGEm bridge. ViGEmBus exposes a virtual Xbox 360 XInput controller to the
+game. Game rumble returns through the matching session as phone vibration.
+
+## Key capabilities
+
+- Up to four independently assigned phones and virtual XInput controllers.
+- Pairing by QR code or local network discovery; phone identities retain their
+  player slots across reconnects.
+- Per-session AES-256-GCM encrypted controller frames; no cloud relay.
+- Touch controls, analog sticks, gyro aim or tilt steering, and configurable
+  stick deadzone and response curve.
+- Per-player game rumble returned as Android vibration.
+- Windows 10/11 x64 host and Android 9.0+ client.
+
+ViGEmBus is a separate prerequisite and is not bundled. Its upstream project is
+archived. No end-to-end latency benchmark is currently published.
+
+## About the developer
+
+- Kuber Bassi: https://kuberbassi.com/
 - Email: me@kuberbassi.com
 - GitHub: https://github.com/kuberbassi
-
-## Key Capabilities
-- Native Xbox 360 (XInput) virtual controller on Windows via WHQL-signed ViGEmBus
-- ViGEmBus 1.22.0 is a separate prerequisite, is not bundled, and its upstream project is archived: https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe
-- The website provides separate GitHub download buttons for the ControlON Windows installer and the required ViGEmBus driver.
-- Encrypted CON1 binary protocol over TCP (AES-256-GCM) + UDP LAN discovery
-- Real-time dual-motor XInput rumble feedback streamed back to Android haptics
-- 90+ fps touch input, gyroscope aim/steering, floating sticks, up to 4 players

@@ -1,9 +1,34 @@
 <div align="center">
   <img src="site/logo.svg" alt="ControlON" width="96" />
   <h1>ControlON</h1>
-  <p><strong>Turn Android phones into native Xbox controllers for Windows over local Wi-Fi.</strong></p>
+  <p><strong>Turn Android phones into virtual Xbox controllers Windows games recognize over local Wi-Fi.</strong></p>
   <p><a href="https://controlon.kuberbassi.com/">Website</a> | <a href="https://github.com/kuberbassi/controlon/releases/latest">Latest release</a></p>
 </div>
+
+## Android input becomes a Windows gamepad
+
+ControlON carries touch and motion input from Android to a Windows virtual
+Xbox 360 controller. The phone and PC share the Rust `controlon-core` protocol;
+the Windows host forwards each authenticated player's state to ViGEmBus, which
+exposes an XInput device to games.
+
+```mermaid
+flowchart LR
+  A[Android touch and motion] --> B[Shared Rust core · CON1]
+  B <-->|Encrypted local Wi-Fi session| C[Windows host]
+  C --> D[ViGEmBus virtual XInput pad]
+  D --> E[Windows game]
+  E -. rumble .-> D
+  D -. per-player feedback .-> C
+  C -. encrypted response .-> B
+  B -. vibration .-> A
+```
+
+The network path uses TCP for controller sessions and UDP for local host
+discovery. Session payloads use directional AES-256-GCM keys. ControlON does
+not route controller traffic through a cloud service. Input latency depends on
+the phone, Wi-Fi conditions, host and game; no representative end-to-end
+latency benchmark is published yet.
 
 ## Four players, one PC
 
@@ -16,14 +41,25 @@ Each phone gets its own player assignment and virtual XInput controller. Inputs 
 | 3 | Android phone | XInput controller 3 |
 | 4 | Android phone | XInput controller 4 |
 
+Pairing binds a phone identity to a stable player slot. Reconnecting phones in
+a different order does not swap players. A disconnect or expired heartbeat
+releases that controller's held inputs while preserving its pairing.
+
 ## Features
 
-- **Native XInput** through ViGEmBus for Windows games, Steam, and emulators.
+- **Virtual XInput** through ViGEmBus for Windows games, Steam, and emulators.
 - **Responsive controls** with a custom touch layout, analog sticks, gyro aim, and tilt steering.
 - **Real-time rumble** streamed from compatible games back to the phone.
 - **Encrypted local transport** using CON1 framing and per-session AES-GCM.
 - **Quick pairing** through QR code scanning or local network discovery.
 - **Automatic updates** for the Windows companion and Android app.
+
+Android touch controls produce a complete gamepad state: button bits, four
+signed stick axes and two trigger values. Optional gyro aim or tilt steering is
+combined with the selected stick, passed through its deadzone and response
+curve, clamped to the gamepad range and sent to the Windows host. Game rumble
+travels back through the same player's encrypted session and is translated to
+Android vibration.
 
 ## Quick start
 
@@ -55,3 +91,6 @@ Set-Location android
 ```
 
 See [docs/BUILDING.md](docs/BUILDING.md) for signing, prerequisites, and workflow details.
+
+For implementation details, see [ARCHITECTURE.md](ARCHITECTURE.md) and
+[PROTOCOL.md](PROTOCOL.md).

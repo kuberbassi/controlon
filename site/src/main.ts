@@ -23,6 +23,65 @@ function updateCopyrightYear(): void {
   year.setAttribute('datetime', currentYear);
 }
 
+function initializeMotion(): void {
+  const revealItems = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '.section-heading, .architecture, .feature, .step, .closing',
+    ),
+  );
+
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  revealItems.forEach((element, index) => {
+    element.classList.add('reveal');
+    const stagger = element.matches('.feature, .step') ? (index % 4) * 65 : 0;
+    element.style.setProperty('--reveal-delay', `${stagger}ms`);
+  });
+
+  if (!("IntersectionObserver" in window)) {
+    revealItems.forEach((element) => element.classList.add('is-visible'));
+    return;
+  }
+
+  document.documentElement.classList.add('motion-ready');
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-visible');
+        observer.unobserve(entry.target);
+      });
+    },
+    { rootMargin: '0px 0px -8% 0px', threshold: 0.08 },
+  );
+  revealItems.forEach((element) => observer.observe(element));
+}
+
+function initializeScrollProgress(): void {
+  const progress = document.querySelector<HTMLElement>('.scroll-progress');
+  if (!progress) return;
+
+  let scheduled = false;
+  const update = (): void => {
+    scheduled = false;
+    const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+    const amount = scrollable > 0 ? window.scrollY / scrollable : 0;
+    progress.style.transform = `scaleX(${Math.max(0, Math.min(1, amount))})`;
+  };
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (scheduled) return;
+      scheduled = true;
+      window.requestAnimationFrame(update);
+    },
+    { passive: true },
+  );
+  window.addEventListener('resize', update, { passive: true });
+  update();
+}
+
 function formatBytes(bytes: number): string {
   if (!bytes) return '';
   const mb = bytes / (1024 * 1024);
@@ -71,5 +130,7 @@ async function hydrateDownloads(): Promise<void> {
 
 document.addEventListener('DOMContentLoaded', () => {
   updateCopyrightYear();
+  initializeMotion();
+  initializeScrollProgress();
   void hydrateDownloads();
 });

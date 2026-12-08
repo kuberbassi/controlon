@@ -1,4 +1,4 @@
-# ControlON local controller protocol (v1 draft)
+# ControlON local controller protocol (CON1 v1)
 
 This protocol is local-network only. The host must accept controller input only
 after authenticating the phone and must bind one live session to one stable
@@ -67,14 +67,32 @@ payload lengths close the connection.
 | `0x82 Rumble` | low-frequency motor `u16`, high-frequency motor `u16` | Per-slot game vibration sent to its owning phone |
 | `0xFF Reject` | error code `u8` | Pairing/authentication/slot failure |
 
-The mobile client should send complete input frames at a steady cadence (60 Hz
-initial target), including neutral state. The host heartbeat deadline releases
-the virtual pad before marking the phone disconnected.
+Each `Input` frame contains the complete current controller state, including
+neutral state when all controls are released. The Android client sends an input
+frame when the state changes and a heartbeat while idle. The host heartbeat
+deadline releases the virtual pad before marking the phone disconnected; this
+send behavior is not a measured end-to-end latency figure.
 
-## Delivery status
+## Implementation status
 
-The Rust AES-GCM primitive, C ABI, wire codec, and host/phone peer state
-machines are implemented. In-process tests cover two-phone input and rumble
-routing, tampering, replay, and stale sessions. The TCP listener, pairing UI,
-DPAPI store, and Android client do not yet implement this contract, so the app
-is not yet an end-to-end encrypted controller.
+The Windows host and Android client implement the CON1 TCP handshake, encrypted
+framed messages, first-time pairing and persistent device identity. The host
+protects paired-phone secrets with Windows DPAPI; Android stores its device
+secret through Android Keystore. UDP discovery is a separate local-network
+request/response path and is not used to carry controller state.
+
+The shared Rust core implements the session cipher, message codec, peer
+validation and four-slot router. The Windows host routes accepted input to the
+ViGEm bridge and sends each bridge rumble event to the phone session owning that
+slot. Android converts received rumble values to phone vibration. Rust tests
+cover protocol and router behavior in process; they do not replace a real
+phone-to-PC gameplay check.
+
+The phone sends an input frame when its complete gamepad state changes and
+sends a heartbeat while idle. A closed or expired session causes the host to
+release that virtual controller's inputs while keeping the paired slot
+reserved. The app currently reports the disconnect; it does not silently retry
+the connection in the background.
+
+No end-to-end latency benchmark is published. The phone's input cadence must
+not be presented as a measured latency result.
