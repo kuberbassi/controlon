@@ -38,6 +38,12 @@
 .download-buttons .platform-icon{width:21px;height:21px;flex:none}
 .download-buttons .download-label{font-size:14px;flex:1}
 .download-buttons .btn > .icon{margin-left:12px}
+.download-buttons .btn{min-width:0;min-height:54px}
+.download-buttons .platform-icon{display:block;width:21px;height:21px;max-width:21px;max-height:21px;flex:0 0 21px}
+.download-buttons .download-label{white-space:nowrap;min-width:0}
+.footer .footer-credit{justify-content:flex-start;column-gap:6px}
+.footer .footer-credit time,.footer .footer-credit a{margin:0;padding:0}
+@media(max-width:700px){.download-buttons .btn{width:100%}.footer .footer-credit{column-gap:5px}}
 
 /* A quieter text hierarchy keeps the controls and product story in focus. */
 h1,h2{font-weight:680;letter-spacing:-.045em;line-height:1.06}
