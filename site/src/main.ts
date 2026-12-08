@@ -3,7 +3,15 @@ import { animate, inView, scroll, stagger } from 'motion';
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const year = document.getElementById('copyright-year');
-if (year) year.textContent = String(new Date().getFullYear());
+function updateCopyright(): void {
+  if (!year) return;
+  const current = new Date().getFullYear();
+  year.textContent = current <= 2026 ? '2026' : `2026-${current < 2100 ? String(current).slice(-2) : current}`;
+  year.setAttribute('datetime', String(current));
+}
+updateCopyright();
+document.addEventListener('visibilitychange', updateCopyright);
+window.setInterval(updateCopyright, 60 * 60 * 1000);
 const progress = document.querySelector<HTMLElement>('.progress');
 const updateProgress = () => {
   if (!progress) return;
