@@ -33,3 +33,28 @@
   .hero-meta{letter-spacing:.06em}
   .phone{min-height:150px}
 }
+
+.download-buttons .btn{justify-content:flex-start;gap:12px}
+.download-buttons .platform-icon{width:21px;height:21px;flex:none}
+.download-buttons .download-label{font-size:14px;flex:1}
+.download-buttons .btn > .icon{margin-left:12px}
+
+/* A quieter text hierarchy keeps the controls and product story in focus. */
+h1,h2{font-weight:680;letter-spacing:-.045em;line-height:1.06}
+.hero h1{font-size:clamp(48px,5.6vw,82px);margin-top:24px}
+.section-top h2,.story h2{font-size:clamp(42px,4.6vw,68px)}
+.download h2{font-size:clamp(52px,7vw,100px);font-weight:680}
+.kicker,.feature-number{font-size:13px;font-weight:650;letter-spacing:.02em}
+.ticker-track{font-size:clamp(15px,1.5vw,19px);font-weight:650;letter-spacing:0}
+.hero-meta{font-size:11px;font-weight:600;letter-spacing:.03em}
+.phone-top{font-size:10px;font-weight:650;letter-spacing:.02em}
+.hero-art{min-height:500px}
+.hero-copy .intro{max-width:470px}
+.feature h3,.story-step h3,.setup-list h3{font-weight:700}
+@media(max-width:1000px){.hero-art{min-height:420px}}
+@media(max-width:700px){
+  .hero h1{font-size:clamp(43px,9vw,66px)}
+  .hero-art{min-height:clamp(280px,85vw,360px)}
+  .section-top h2,.story h2{font-size:clamp(38px,8vw,58px)}
+  .download h2{font-size:clamp(46px,10vw,76px)}
+}
