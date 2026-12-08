@@ -32,9 +32,13 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Compile TypeScript
+      - name: Install website dependencies
         working-directory: site
-        run: npx -y -p typescript tsc -p tsconfig.json
+        run: npm ci
+
+      - name: Build website bundle
+        working-directory: site
+        run: npm run build
 
       - name: Set up Pages
         uses: actions/configure-pages@v6

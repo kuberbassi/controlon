@@ -1,3 +1,6 @@
+import Lenis from 'lenis';
+import { animate, inView, scroll, stagger } from 'motion';
+
 interface ReleaseAsset {
   name: string;
   browser_download_url: string;
@@ -24,62 +27,149 @@ function updateCopyrightYear(): void {
 }
 
 function initializeMotion(): void {
-  const revealItems = Array.from(
-    document.querySelectorAll<HTMLElement>(
-      '.section-heading, .architecture, .feature, .step, .closing',
-    ),
-  );
-
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-  revealItems.forEach((element, index) => {
-    element.classList.add('reveal');
-    const stagger = element.matches('.feature, .step') ? (index % 4) * 65 : 0;
-    element.style.setProperty('--reveal-delay', `${stagger}ms`);
-  });
-
-  if (!("IntersectionObserver" in window)) {
-    revealItems.forEach((element) => element.classList.add('is-visible'));
-    return;
-  }
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if (reducedMotion.matches) return;
 
   document.documentElement.classList.add('motion-ready');
-  const observer = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add('is-visible');
-        observer.unobserve(entry.target);
-      });
-    },
-    { rootMargin: '0px 0px -8% 0px', threshold: 0.08 },
+  const ease = [0.22, 1, 0.36, 1] as const;
+
+  animate('.topbar', { opacity: [0, 1], y: [-12, 0] }, { duration: 0.65, ease });
+  animate(
+    '.hero-copy > *',
+    { opacity: [0, 1], y: [20, 0] },
+    { duration: 0.72, delay: stagger(0.075), ease },
   );
-  revealItems.forEach((element) => observer.observe(element));
+  animate(
+    '.hero-visual',
+    { opacity: [0, 1], y: [20, 0], scale: [0.975, 1] },
+    { duration: 0.9, delay: 0.16, ease },
+  );
+
+  const revealTargets = document.querySelectorAll<HTMLElement>(
+    '.section-heading, .architecture, .step, .closing',
+  );
+  revealTargets.forEach((element) => element.classList.add('motion-reveal'));
+  inView(
+    '.motion-reveal',
+    (element) => {
+      animate(element, { opacity: [0, 1], y: [22, 0] }, { duration: 0.68, ease });
+    },
+    { amount: 0.12 },
+  );
+
+  const flowNodes = Array.from(document.querySelectorAll<HTMLElement>('.flow-node'));
+  if (flowNodes.length) {
+    inView(
+      '.architecture',
+      () => {
+        animate(
+          flowNodes,
+          { opacity: [0.45, 1], y: [14, 0] },
+          { duration: 0.62, delay: stagger(0.085), ease },
+        );
+      },
+      { amount: 0.18 },
+    );
+  }
+
+  const featureCards = Array.from(document.querySelectorAll<HTMLElement>('.feature'));
+  if (featureCards.length) {
+    inView(
+      '.feature-grid',
+      () => {
+        animate(
+          featureCards,
+          { opacity: [0, 1], y: [18, 0] },
+          { duration: 0.55, delay: stagger(0.075), ease },
+        );
+      },
+      { amount: 0.12 },
+    );
+  }
 }
 
-function initializeScrollProgress(): void {
+function initializeSmoothScroll(): void {
   const progress = document.querySelector<HTMLElement>('.scroll-progress');
-  if (!progress) return;
-
-  let scheduled = false;
-  const update = (): void => {
-    scheduled = false;
+  const updateProgress = (): void => {
+    if (!progress) return;
     const scrollable = document.documentElement.scrollHeight - window.innerHeight;
     const amount = scrollable > 0 ? window.scrollY / scrollable : 0;
     progress.style.transform = `scaleX(${Math.max(0, Math.min(1, amount))})`;
   };
+  window.addEventListener('scroll', updateProgress, { passive: true });
+  window.addEventListener('resize', updateProgress, { passive: true });
+  updateProgress();
+
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const lenis = new Lenis({ duration: 1.05, smoothWheel: true, anchors: true });
+  let frame = 0;
+  const raf = (time: number): void => {
+    lenis.raf(time);
+    frame = window.requestAnimationFrame(raf);
+  };
+  frame = window.requestAnimationFrame(raf);
+  lenis.on('scroll', updateProgress);
 
   window.addEventListener(
-    'scroll',
+    'pagehide',
     () => {
-      if (scheduled) return;
-      scheduled = true;
-      window.requestAnimationFrame(update);
+      window.cancelAnimationFrame(frame);
+      lenis.destroy();
     },
-    { passive: true },
+    { once: true },
   );
-  window.addEventListener('resize', update, { passive: true });
-  update();
+}
+
+function initializeScrollStory(): void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const section = document.querySelector<HTMLElement>('.architecture');
+  const fill = document.querySelector<HTMLElement>('.flow-track-fill');
+  if (!section || !fill) return;
+
+  scroll(
+    (_progress, { y }) => {
+      fill.style.transform = `scaleX(${y.progress})`;
+    },
+    { target: section, offset: ['start end', 'end start'] },
+  );
+}
+
+function initializeNavigation(): void {
+  const topbar = document.querySelector<HTMLElement>('.topbar');
+  const toggle = document.querySelector<HTMLButtonElement>('.nav-toggle');
+  const nav = document.getElementById('main-nav');
+  if (!topbar || !toggle || !nav) return;
+
+  const close = (): void => {
+    topbar.classList.remove('nav-open');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', 'Open navigation');
+  };
+  toggle.addEventListener('click', () => {
+    const isOpen = toggle.getAttribute('aria-expanded') === 'true';
+    if (isOpen) {
+      close();
+      return;
+    }
+
+    topbar.classList.add('nav-open');
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.setAttribute('aria-label', 'Close navigation');
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      animate(nav, { opacity: [0, 1], y: [-8, 0], scale: [0.98, 1] }, { duration: 0.22 });
+    }
+  });
+
+  nav.querySelectorAll('a[href^="#"]').forEach((link) => link.addEventListener('click', close));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') close();
+  });
+  document.addEventListener('click', (event) => {
+    if (!topbar.contains(event.target as Node)) close();
+  });
+
+  window.matchMedia('(min-width: 621px)').addEventListener('change', close);
 }
 
 function formatBytes(bytes: number): string {
@@ -130,7 +220,9 @@ async function hydrateDownloads(): Promise<void> {
 
 document.addEventListener('DOMContentLoaded', () => {
   updateCopyrightYear();
+  initializeSmoothScroll();
   initializeMotion();
-  initializeScrollProgress();
+  initializeScrollStory();
+  initializeNavigation();
   void hydrateDownloads();
 });
