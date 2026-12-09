@@ -3,7 +3,7 @@ name = "controlon-desktop"
 version = "2.0.2"
 description = "ControlON Windows controller companion"
 authors = ["Kuber Bassi"]
-license = "MIT"
+license = "GPL-3.0-only"
 edition = "2021"
 
 [lib]

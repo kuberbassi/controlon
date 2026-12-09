@@ -94,3 +94,6 @@ See [docs/BUILDING.md](docs/BUILDING.md) for signing, prerequisites, and workflo
 
 For implementation details, see [ARCHITECTURE.md](ARCHITECTURE.md) and
 [PROTOCOL.md](PROTOCOL.md).
+
+
+Copyright © 2026 Kuber Bassi. Original project source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Third-party components and assets retain their own licenses and notices.

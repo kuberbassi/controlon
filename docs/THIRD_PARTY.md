@@ -12,7 +12,7 @@
   Its upstream project uses the BSD 3-Clause License and is archived; the
   ControlON installer does not bundle it.
 
-ControlON's Rust core and interface files use the root MIT license. New
+ControlON's Rust core and interface files use the root GPL-3.0-only license. New
 dependencies must keep their own license notices and be listed here before
 shipping.
 
