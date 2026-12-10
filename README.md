@@ -30,6 +30,12 @@ not route controller traffic through a cloud service. Input latency depends on
 the phone, Wi-Fi conditions, host and game; no representative end-to-end
 latency benchmark is published yet.
 
+## Input and feedback pipeline
+
+The Android controller samples touch and optional motion input into a gamepad state. A paired session carries framed state over encrypted TCP to the Windows host; local UDP discovery helps find a host. The host maps each connected player to a ViGEm virtual controller, and compatible game rumble travels back to that player's phone. Heartbeat expiry or disconnect releases held inputs. The separate ViGEmBus driver remains a prerequisite.
+
+The Rust protocol has automated tests (`cargo test --manifest-path controlon-core/Cargo.toml --offline` when dependencies are available). A build or protocol test does not replace testing with real phones, a host, a game and the driver; latency and device compatibility should be measured on the intended setup.
+
 ## Four players, one PC
 
 Each phone gets its own player assignment and virtual XInput controller. Inputs and game vibration stay on the matching connection.
