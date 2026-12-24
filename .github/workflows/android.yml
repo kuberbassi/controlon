@@ -50,13 +50,29 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Configure release signing
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("android/release.keystore", [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+          @(
+            "storeFile=release.keystore"
+            "storePassword=$env:ANDROID_KEYSTORE_PASSWORD"
+            "keyAlias=$env:ANDROID_KEY_ALIAS"
+            "keyPassword=$env:ANDROID_KEY_PASSWORD"
+          ) | Set-Content -Path "android/keystore.properties" -Encoding ASCII
+
       - name: Build APK
         shell: pwsh
-        run: ./scripts/android-build.ps1 -Variant Debug -NdkVersion 27.2.12479018
+        run: ./scripts/android-build.ps1 -Variant Release -NdkVersion 27.2.12479018
 
       - name: Save APK
         uses: actions/upload-artifact@v4
         with:
-          name: controlon-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: controlon-android-release
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
