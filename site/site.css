@@ -307,6 +307,7 @@ h2 em {
 .phone-screen {
   height: 100%;
   border-radius: 27px;
+  overflow: hidden;
   background: radial-gradient(circle at 50% 35%, #34264e 0%, #17131f 75%);
   padding: 12px 14px;
   display: flex;
@@ -402,7 +403,17 @@ h2 em {
   justify-content: space-between;
   align-items: center;
   gap: 6px;
-  padding: 0 2px;
+  padding: 0 2px 4px;
+}
+
+.pad-bottom-row .stick {
+  width: 64px;
+  height: 64px;
+}
+
+.pad-bottom-row .buttons {
+  width: 82px;
+  height: 76px;
 }
 
 .dpad-disc {
