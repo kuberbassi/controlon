@@ -1220,9 +1220,14 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 return
             }
             if (!connected) return
-            val gain = gyroSensitivity * 0.35f
-            fun deadzoneGyro(v: Float): Float =
-                if (abs(v) < 0.025f) 0f else v - 0.025f * v.signValue()
+            val gain = gyroSensitivity * 0.28f
+            fun deadzoneGyro(v: Float): Float {
+                val dz = 0.015f
+                if (abs(v) < dz) return 0f
+                val trimmed = v - dz * v.signValue()
+                // Blend linear + quadratic response for fine micro-aiming without losing flick speed.
+                return trimmed.signValue() * (0.65f * abs(trimmed) + 0.35f * trimmed * trimmed)
+            }
             val (screenX, screenY) = remapToScreenAxes(
                 event.values[0] - gyroBiasX,
                 event.values[1] - gyroBiasY,

@@ -1,4 +1,4 @@
-﻿import Lenis from 'lenis';
+import Lenis from 'lenis';
 import { animate, inView, scroll, stagger } from 'motion';
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');

@@ -106,7 +106,7 @@
     .hero-art::before, .hero-art::after { content: ""; position: absolute; border-radius: 50%; background: color-mix(in srgb, var(--accent) 30%, transparent); }
     .hero-art::before { top: 18px; left: 18px; width: 96px; height: 42px; transform: rotate(-24deg); }
     .hero-art::after { right: 12px; bottom: 10px; width: 74px; height: 38px; transform: rotate(22deg); }
-    .hero-gamepad { position: absolute; inset: 0; display: block; background: var(--accent); -webkit-mask: url("./assets/gamepad-2.svg") center / 82% 82% no-repeat; mask: url("./assets/gamepad-2.svg") center / 82% 82% no-repeat; }
+    .hero-gamepad { position: absolute; inset: 0; display: block; background: var(--accent); -webkit-mask: url("./assets/controller-svgrepo-com.svg") center / 82% 82% no-repeat; mask: url("./assets/controller-svgrepo-com.svg") center / 82% 82% no-repeat; }
     .intro-kicker { margin: 0 0 7px; color: var(--accent); font-size: 12px; font-weight: 760; letter-spacing: .11em; text-transform: uppercase; }
     h1 { margin: 0; font-size: clamp(32px, 3vw, 44px); line-height: 1.08; letter-spacing: -.05em; font-weight: 730; }
     .intro-copy { max-width: 680px; margin: 8px 0 0; color: var(--subtle); font-size: 14px; line-height: 1.5; }
@@ -129,7 +129,7 @@
     html[data-theme="dark"] .controller-card:nth-child(4n + 2) { --player-accent: #c58aff; }
     html[data-theme="dark"] .controller-card:nth-child(4n + 3) { --player-accent: #e5a0ec; }
     html[data-theme="dark"] .controller-card:nth-child(4n + 4) { --player-accent: #aab4ff; }
-    .controller-watermark { position: absolute; z-index: 0; top: 8px; right: 8px; width: 72px; height: 44px; background: var(--player-accent); opacity: .14; pointer-events: none; -webkit-mask: url("./assets/gamepad-2.svg") center / contain no-repeat; mask: url("./assets/gamepad-2.svg") center / contain no-repeat; }
+    .controller-watermark { position: absolute; z-index: 0; top: 8px; right: 8px; width: 72px; height: 44px; background: var(--player-accent); opacity: .14; pointer-events: none; -webkit-mask: url("./assets/controller-svgrepo-com.svg") center / contain no-repeat; mask: url("./assets/controller-svgrepo-com.svg") center / contain no-repeat; }
     .controller-card > :not(.controller-watermark) { position: relative; z-index: 1; }
     .controller-card::before { content: ""; position: absolute; top: 0; left: 14px; width: 42%; height: 3px; border-radius: 0 0 99px 99px; background: linear-gradient(90deg, var(--player-accent), transparent); }
     .controller-card:hover { transform: translateY(-2px); border-color: var(--outline); box-shadow: 0 8px 20px rgb(35 22 52 / 7%); }
@@ -171,7 +171,7 @@
     .test-link .material-symbols-rounded:last-child { margin-left: auto; font-size: 16px; }
     .setting-row { min-height: 50px; padding: 9px 0; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 10px; transition: background-color .18s ease, border-color .18s ease; }
     .setting-row:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
-    .setting-subrow { min-height: 38px; padding: 6px 0 8px 10px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .setting-subrow { min-height: 38px; padding: 6px 0 8px 0; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .setting-subrow[hidden] { display: none; }
     .setting-name { color: var(--text); font-size: 12px; font-weight: 650; }
     .setting-help { margin-top: 2px; color: var(--muted); font-size: 11px; line-height: 1.35; }
