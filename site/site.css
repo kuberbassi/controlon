@@ -416,21 +416,21 @@ h2 em {
   height: 15.5cqi;
 }
 
-.graphic-diamond {
+.buttons.graphic-diamond {
   width: 84px;
   height: 84px;
 }
 
-.graphic-diamond b {
+.buttons.graphic-diamond b {
   width: 26px;
   height: 26px;
   font-size: 11px;
 }
 
-.graphic-diamond b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
-.graphic-diamond b:nth-child(2) { left: 0; top: 50%; right: auto; bottom: auto; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(3) { right: 0; top: 50%; left: auto; bottom: auto; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
+.buttons.graphic-diamond b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
+.buttons.graphic-diamond b:nth-child(2) { left: 0; top: 50%; right: auto; bottom: auto; transform: translateY(-50%); }
+.buttons.graphic-diamond b:nth-child(3) { right: 0; top: 50%; left: auto; bottom: auto; transform: translateY(-50%); }
+.buttons.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
 
 .pad-bottom-row .buttons {
   width: 19cqi;
@@ -925,21 +925,21 @@ html[data-hidden="true"] .ticker-track { animation-play-state: paused; }
   .pad-sq { width: 22px; height: 22px; font-size: 8px; }
   .pad-bottom-row .stick { width: 50px; height: 50px; }
   .dpad-disc { width: 44px; height: 44px; font-size: 7px; }
-  .graphic-diamond {
+  .buttons.graphic-diamond {
   width: 84px;
   height: 84px;
 }
 
-.graphic-diamond b {
+.buttons.graphic-diamond b {
   width: 26px;
   height: 26px;
   font-size: 11px;
 }
 
-.graphic-diamond b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
-.graphic-diamond b:nth-child(2) { left: 0; top: 50%; right: auto; bottom: auto; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(3) { right: 0; top: 50%; left: auto; bottom: auto; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
+.buttons.graphic-diamond b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
+.buttons.graphic-diamond b:nth-child(2) { left: 0; top: 50%; right: auto; bottom: auto; transform: translateY(-50%); }
+.buttons.graphic-diamond b:nth-child(3) { right: 0; top: 50%; left: auto; bottom: auto; transform: translateY(-50%); }
+.buttons.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
 
 .pad-bottom-row .buttons { width: 62px; height: 62px; }
   .pad-bottom-row .buttons b { width: 19px; height: 19px; font-size: 8.5px; }
@@ -1023,21 +1023,21 @@ html[data-hidden="true"] .ticker-track { animation-play-state: paused; }
   .pad-sq { width: 20px; height: 20px; font-size: 7.5px; border-radius: 6px; }
   .pad-bottom-row .stick { width: 48px; height: 48px; }
   .dpad-disc { width: 42px; height: 42px; font-size: 6.5px; }
-  .graphic-diamond {
+  .buttons.graphic-diamond {
   width: 84px;
   height: 84px;
 }
 
-.graphic-diamond b {
+.buttons.graphic-diamond b {
   width: 26px;
   height: 26px;
   font-size: 11px;
 }
 
-.graphic-diamond b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
-.graphic-diamond b:nth-child(2) { left: 0; top: 50%; right: auto; bottom: auto; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(3) { right: 0; top: 50%; left: auto; bottom: auto; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
+.buttons.graphic-diamond b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
+.buttons.graphic-diamond b:nth-child(2) { left: 0; top: 50%; right: auto; bottom: auto; transform: translateY(-50%); }
+.buttons.graphic-diamond b:nth-child(3) { right: 0; top: 50%; left: auto; bottom: auto; transform: translateY(-50%); }
+.buttons.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
 
 .pad-bottom-row .buttons { width: 64px; height: 60px; }
   .pad-bottom-row .buttons b { width: 18px; height: 18px; font-size: 8px; }
