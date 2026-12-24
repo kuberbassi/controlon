@@ -128,6 +128,17 @@ a:focus-visible {
 .nav-action .icon {
   margin-left: 12px;
   color: #c7aaff;
+  transition: transform .18s ease;
+}
+
+.nav-action:hover {
+  border-color: #c7aaff;
+  background: rgba(157, 122, 229, .14);
+  transform: translateY(-1px);
+}
+
+.nav-action:hover .icon {
+  transform: translate(2px, -2px);
 }
 
 .hero {
@@ -922,12 +933,25 @@ html[data-hidden="true"] .ticker-track { animation-play-state: paused; }
     box-shadow: 0 22px 48px #0008, 0 0 0 1px #ddc9ff40;
   }
   .phone-screen {
-    padding: 12px 14px;
+    padding: 8px 10px;
     border-radius: 20px;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
   }
+  .pad-triggers span { width: 38px; padding: 3px 0; font-size: 7.5px; border-radius: 6px; }
+  .pad-center-top { gap: 5px; }
+  .pad-pill { padding: 2px 6px; font-size: 7px; }
+  .pad-guide { width: 22px; height: 22px; border-radius: 6px; }
+  .pad-guide img { width: 12px; height: 12px; }
+  .pad-mid-row { gap: 22px; margin-top: -2px; }
+  .pad-mid-col { gap: 3px; }
+  .pad-sq { width: 20px; height: 20px; font-size: 7.5px; border-radius: 6px; }
+  .pad-bottom-row .stick { width: 48px; height: 48px; }
+  .dpad-disc { width: 42px; height: 42px; font-size: 6.5px; }
+  .pad-bottom-row .buttons { width: 64px; height: 60px; }
+  .pad-bottom-row .buttons b { width: 18px; height: 18px; font-size: 8px; }
   .pad-shoulders { margin: 6px 0 0; }
   .pad-body { padding: 0 8px; }
   .stick { width: 52px; height: 52px; }
