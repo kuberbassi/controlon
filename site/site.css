@@ -304,12 +304,16 @@ h2 em {
   transform: rotate(-12deg);
 }
 
+.phone {
+  container-type: inline-size;
+}
+
 .phone-screen {
   height: 100%;
-  border-radius: 27px;
+  border-radius: 7cqi;
   overflow: hidden;
   background: radial-gradient(circle at 50% 35%, #34264e 0%, #17131f 75%);
-  padding: 12px 14px;
+  padding: 3.5cqi 4cqi;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -329,38 +333,39 @@ h2 em {
 }
 
 .pad-triggers span {
-  width: 52px;
-  padding: 5px 0;
+  width: 12cqi;
+  padding: 1.2cqi 0;
   text-align: center;
-  font-size: 9px;
+  font-size: 2.3cqi;
   font-weight: 700;
   color: #e6dcf8;
   background: rgba(25, 20, 34, .9);
   border: 1px solid rgba(157, 122, 229, .35);
-  border-radius: 8px;
+  border-radius: 2cqi;
 }
 
 .pad-center-top {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 2px;
+  gap: 1.8cqi;
+  margin-top: .5cqi;
 }
 
 .pad-pill {
-  padding: 3px 8px;
-  font-size: 8px;
+  padding: .8cqi 2cqi;
+  font-size: 2.1cqi;
   font-weight: 600;
   color: #d6c8f2;
   background: rgba(25, 20, 34, .75);
   border: 1px solid rgba(157, 122, 229, .3);
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .pad-guide {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 6.8cqi;
+  height: 6.8cqi;
+  border-radius: 2cqi;
   background: rgba(25, 20, 34, .9);
   border: 1px solid rgba(157, 122, 229, .45);
   display: grid;
@@ -368,31 +373,31 @@ h2 em {
 }
 
 .pad-guide img {
-  width: 16px;
-  height: 16px;
+  width: 3.8cqi;
+  height: 3.8cqi;
 }
 
 .pad-mid-row {
   display: flex;
   justify-content: center;
-  gap: 36px;
-  margin-top: -6px;
+  gap: 8cqi;
+  margin-top: -1cqi;
 }
 
 .pad-mid-col {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 1.2cqi;
 }
 
 .pad-sq {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
+  width: 6.2cqi;
+  height: 6.2cqi;
+  border-radius: 2cqi;
   background: rgba(25, 20, 34, .9);
   border: 1px solid rgba(157, 122, 229, .35);
   color: #e6dcf8;
-  font-size: 9px;
+  font-size: 2.3cqi;
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -402,13 +407,13 @@ h2 em {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 6px;
-  padding: 0 2px 4px;
+  gap: 1.5cqi;
+  padding: 0 .5cqi 1cqi;
 }
 
 .pad-bottom-row .stick {
-  width: 64px;
-  height: 64px;
+  width: 15.5cqi;
+  height: 15.5cqi;
 }
 
 .graphic-diamond {
@@ -428,14 +433,14 @@ h2 em {
 .graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; transform: translateX(-50%); }
 
 .pad-bottom-row .buttons {
-  width: 78px;
-  height: 78px;
+  width: 19cqi;
+  height: 19cqi;
 }
 
 .pad-bottom-row .buttons b {
-  width: 24px;
-  height: 24px;
-  font-size: 10px;
+  width: 5.8cqi;
+  height: 5.8cqi;
+  font-size: 2.5cqi;
 }
 
 .pad-bottom-row .buttons b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
@@ -444,21 +449,21 @@ h2 em {
 .pad-bottom-row .buttons b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
 
 .dpad-disc {
-  width: 58px;
-  height: 58px;
+  width: 13.5cqi;
+  height: 13.5cqi;
   border-radius: 50%;
   background: rgba(25, 20, 34, .9);
   border: 1.5px solid rgba(157, 122, 229, .4);
   position: relative;
   color: #b79ced;
-  font-size: 8px;
+  font-size: 2.1cqi;
 }
 
 .dpad-disc span { position: absolute; line-height: 1; }
-.dpad-disc span:nth-child(1) { top: 5px; left: 50%; transform: translateX(-50%); }
-.dpad-disc span:nth-child(2) { left: 6px; top: 50%; transform: translateY(-50%); }
-.dpad-disc span:nth-child(3) { right: 6px; top: 50%; transform: translateY(-50%); }
-.dpad-disc span:nth-child(4) { bottom: 5px; left: 50%; transform: translateX(-50%); }
+.dpad-disc span:nth-child(1) { top: 1.2cqi; left: 50%; transform: translateX(-50%); }
+.dpad-disc span:nth-child(2) { left: 1.4cqi; top: 50%; transform: translateY(-50%); }
+.dpad-disc span:nth-child(3) { right: 1.4cqi; top: 50%; transform: translateY(-50%); }
+.dpad-disc span:nth-child(4) { bottom: 1.2cqi; left: 50%; transform: translateX(-50%); }
 
 .stick,
 .graphic-stick {
