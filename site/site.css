@@ -427,10 +427,10 @@ h2 em {
   font-size: 11px;
 }
 
-.graphic-diamond b:nth-child(1) { top: 0; left: 50%; transform: translateX(-50%); }
-.graphic-diamond b:nth-child(2) { left: 0; top: 50%; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(3) { right: 0; top: 50%; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; transform: translateX(-50%); }
+.graphic-diamond b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
+.graphic-diamond b:nth-child(2) { left: 0; top: 50%; right: auto; bottom: auto; transform: translateY(-50%); }
+.graphic-diamond b:nth-child(3) { right: 0; top: 50%; left: auto; bottom: auto; transform: translateY(-50%); }
+.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
 
 .pad-bottom-row .buttons {
   width: 19cqi;
@@ -936,10 +936,10 @@ html[data-hidden="true"] .ticker-track { animation-play-state: paused; }
   font-size: 11px;
 }
 
-.graphic-diamond b:nth-child(1) { top: 0; left: 50%; transform: translateX(-50%); }
-.graphic-diamond b:nth-child(2) { left: 0; top: 50%; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(3) { right: 0; top: 50%; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; transform: translateX(-50%); }
+.graphic-diamond b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
+.graphic-diamond b:nth-child(2) { left: 0; top: 50%; right: auto; bottom: auto; transform: translateY(-50%); }
+.graphic-diamond b:nth-child(3) { right: 0; top: 50%; left: auto; bottom: auto; transform: translateY(-50%); }
+.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
 
 .pad-bottom-row .buttons { width: 62px; height: 62px; }
   .pad-bottom-row .buttons b { width: 19px; height: 19px; font-size: 8.5px; }
@@ -1034,10 +1034,10 @@ html[data-hidden="true"] .ticker-track { animation-play-state: paused; }
   font-size: 11px;
 }
 
-.graphic-diamond b:nth-child(1) { top: 0; left: 50%; transform: translateX(-50%); }
-.graphic-diamond b:nth-child(2) { left: 0; top: 50%; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(3) { right: 0; top: 50%; transform: translateY(-50%); }
-.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; transform: translateX(-50%); }
+.graphic-diamond b:nth-child(1) { top: 0; left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
+.graphic-diamond b:nth-child(2) { left: 0; top: 50%; right: auto; bottom: auto; transform: translateY(-50%); }
+.graphic-diamond b:nth-child(3) { right: 0; top: 50%; left: auto; bottom: auto; transform: translateY(-50%); }
+.graphic-diamond b:nth-child(4) { bottom: 0; left: 50%; right: auto; top: auto; transform: translateX(-50%); }
 
 .pad-bottom-row .buttons { width: 64px; height: 60px; }
   .pad-bottom-row .buttons b { width: 18px; height: 18px; font-size: 8px; }
