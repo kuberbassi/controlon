@@ -12,21 +12,19 @@ pub struct AppSettings {
     pub close_to_tray: bool,
     pub reduce_activity_when_idle: bool,
     pub portable_settings: bool,
-    pub auto_check_updates: bool,
-    pub install_updates_on_restart: bool,
+    pub auto_update: bool,
     pub theme: String,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            start_with_windows: false,
+            start_with_windows: true,
             start_in_tray: true,
             close_to_tray: true,
             reduce_activity_when_idle: true,
             portable_settings: false,
-            auto_check_updates: true,
-            install_updates_on_restart: true,
+            auto_update: true,
             theme: "light".to_owned(),
         }
     }

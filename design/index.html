@@ -325,7 +325,7 @@
 
           <section class="card side-card" aria-labelledby="settings-title">
             <h2 class="side-title settings-title" id="settings-title"><span class="material-symbols-rounded" aria-hidden="true">tune</span>Settings</h2>
-            <div class="setting-row"><div><div class="setting-name">Start with Windows</div><div class="setting-help">Launch ControlON when you sign in.</div></div><button class="switch" type="button" role="switch" data-setting="startWithWindows" aria-checked="false" aria-label="Start with Windows"></button></div>
+            <div class="setting-row"><div><div class="setting-name">Start with Windows</div><div class="setting-help">Launch ControlON when you sign in.</div></div><button class="switch" type="button" role="switch" data-setting="startWithWindows" aria-checked="true" aria-label="Start with Windows"></button></div>
             <div class="setting-subrow" id="duplicate-startup-row" hidden>
               <div><div class="setting-name">Duplicate startup entry</div><div class="setting-help">An older system startup entry is still registered.</div></div>
               <button class="update-check" id="fix-duplicate-startup" type="button">Clean up</button>
@@ -342,7 +342,7 @@
                 </div>
               </div>
             </div>
-            <div class="setting-row"><div><div class="setting-name">Automatic updates</div><div class="setting-help">Check regularly and apply verified updates on restart.</div></div><button class="switch" type="button" role="switch" data-setting="automaticUpdates" aria-checked="true" aria-label="Automatic updates"></button></div>
+            <div class="setting-row"><div><div class="setting-name">Automatic updates</div><div class="setting-help">Download, verify, and install new releases silently.</div></div><button class="switch" type="button" role="switch" data-setting="autoUpdate" aria-checked="true" aria-label="Automatic updates"></button></div>
             <div class="setting-row"><div><div class="setting-name">Desktop version</div><div class="setting-help">Installed companion version.</div></div><span class="setting-value" id="app-version">Loading…</span></div>
             <div class="update-controls"><span class="setting-help" id="update-status-text">Updates are verified first.</span><div class="update-buttons"><button class="update-install" id="update-install" type="button" hidden>Install &amp; restart</button><button class="update-check" id="update-check" type="button">Check now</button></div></div>
             <button class="more-settings-toggle" id="more-settings-toggle" type="button" aria-haspopup="dialog" aria-controls="settings-dialog"><span class="more-settings-label"><span class="material-symbols-rounded" aria-hidden="true">tune</span>Additional options</span></button>

@@ -1,1 +1,4 @@
 -keep class com.kuberbassi.controlon.NativeCore { *; }
+-keep class com.kuberbassi.controlon.UpdateCheckWorker { *; }
+-keep class com.kuberbassi.controlon.UpdateInstallReceiver { *; }
+-keep class com.kuberbassi.controlon.BootReceiver { *; }

@@ -36,13 +36,12 @@
   let availableUpdate = null;
   let updateStatusMessage = 'Updates are verified first.';
   let settingsState = {
-    startWithWindows: false,
+    startWithWindows: true,
     startInTray: true,
     closeToTray: true,
     reduceActivityWhenIdle: true,
     portableSettings: false,
-    autoCheckUpdates: true,
-    installUpdatesOnRestart: true,
+    autoUpdate: true,
     theme: 'light',
   };
 
@@ -148,9 +147,7 @@
   function syncSwitches() {
     document.querySelectorAll('.switch[data-setting]').forEach(toggle => {
       const key = toggle.dataset.setting;
-      const value = key === 'automaticUpdates'
-        ? Boolean(settingsState.autoCheckUpdates && settingsState.installUpdatesOnRestart)
-        : Boolean(settingsState[key]);
+      const value = Boolean(settingsState[key]);
       toggle.setAttribute('aria-checked', String(value));
     });
     const startupModeRow = document.getElementById('startup-mode-row');
@@ -195,18 +192,7 @@
   document.querySelectorAll('.switch[data-setting]').forEach(toggle => {
     toggle.addEventListener('click', () => {
       const key = toggle.dataset.setting;
-      const currentValue = key === 'automaticUpdates'
-        ? Boolean(settingsState.autoCheckUpdates && settingsState.installUpdatesOnRestart)
-        : Boolean(settingsState[key]);
-      const nextValue = !currentValue;
-      if (key === 'automaticUpdates') {
-        saveSettings({
-          ...settingsState,
-          autoCheckUpdates: nextValue,
-          installUpdatesOnRestart: nextValue,
-        });
-        return;
-      }
+      const nextValue = !Boolean(settingsState[key]);
       saveSettings({ ...settingsState, [key]: nextValue });
     });
   });
@@ -510,8 +496,8 @@
       if (p.stage === 'downloading') {
         renderUpdateState(`Downloading update… ${p.percent ?? 0}%`);
       } else if (p.stage === 'verifying') {
-        renderUpdateState('Verifying update signature…');
-      } else if (p.stage === 'installing') {
+        renderUpdateState('Verifying update checksum…');
+      } else if (p.stage === 'launching' || p.stage === 'installing') {
         renderUpdateState('Installing update and restarting…');
       }
     }).catch(() => {});
@@ -621,7 +607,7 @@
     renderUpdateState('Checking GitHub Releases…');
     try {
       const result = await invoke('check_for_updates', {
-        install: Boolean(settingsState.autoCheckUpdates && settingsState.installUpdatesOnRestart),
+        install: Boolean(settingsState.autoUpdate),
       });
       if (result && typeof result === 'object') {
         availableUpdate = result.info && result.info.updateAvailable ? result.info : null;

@@ -98,65 +98,10 @@ is the x64 SDK and put its directory first on `PATH`.
 
 ### Published Windows release
 
-The same workflow runs its release job only for a **published GitHub
-Release**. If the repository Actions secret `TAURI_SIGNING_PRIVATE_KEY` is
-configured, the job builds and signs the NSIS installer, generates
-`latest.json`, and uploads these assets. Set
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` as a secret if the key is encrypted.
-Never put key material in source files or command history.
-
-If the Actions signing secret is not configured, create a draft release with
-the locally signed assets already attached. The workflow verifies the tag,
-asset set, manifest version, installer signature agreement, and updater URL
-with `scripts/validate-release-assets.ps1` before marking its job successful.
-Attach these Windows assets:
-
-- `ControlON-Windows-x64-setup.exe`
-- `ControlON-Windows-x64-setup.exe.sig`
-- `latest.json`
-
-Also attach the signed `ControlON-Android.apk`.
-The release workflow verifies the tag is exactly `v` plus the version in
-`src-tauri/tauri.conf.json`.
-
-## Publishing both platforms
-
-1. Align all version fields, increment Android `versionCode`, and commit/push
-   the validated source. Push the matching `vX.Y.Z` tag to that commit.
-2. Build the Android signed release APK and Windows signed installer. Test the
-   APK on a physical phone and the installer on Windows with ViGEmBus.
-3. Verify the APK signature matches the previous public release. Either
-   configure the Windows signing secrets in GitHub Actions or prepare the
-   locally signed Windows assets and updater manifest.
-4. Create a draft release with the matching tag, upload the Android APK and,
-   when using local signing, all three Windows assets. Then publish the draft:
-
-   ```powershell
-   $version = '2.0.0'
-   $tag = "v$version"
-   $bundle = '.\src-tauri\target\release\bundle\nsis'
-   $windowsInstaller = Join-Path $bundle "ControlON_${version}_x64-setup.exe"
-   Copy-Item $windowsInstaller (Join-Path $bundle 'ControlON-Windows-x64-setup.exe') -Force
-   Copy-Item "$windowsInstaller.sig" (Join-Path $bundle 'ControlON-Windows-x64-setup.exe.sig') -Force
-   powershell.exe -NoProfile -ExecutionPolicy Bypass `
-     -File .\scripts\create-tauri-updater-manifest.ps1 `
-     -Version $version -Tag $tag -Repository 'kuberbassi/controlon' `
-     -BundleDirectory $bundle -OutputPath (Join-Path $bundle 'latest.json')
-   Copy-Item .\android\app\build\outputs\apk\release\app-release.apk `
-     (Join-Path $bundle 'ControlON-Android.apk') -Force
-   gh release create $tag --draft --title "ControlON $tag" --generate-notes
-   gh release upload $tag `
-     (Join-Path $bundle 'ControlON-Android.apk') `
-     (Join-Path $bundle 'ControlON-Windows-x64-setup.exe') `
-     (Join-Path $bundle 'ControlON-Windows-x64-setup.exe.sig') `
-     (Join-Path $bundle 'latest.json')
-   gh release edit $tag --draft=false
-   ```
-
-   Publishing triggers the Windows workflow to build the signed assets (when
-   the Actions key is configured) or validate the preuploaded assets.
-5. Confirm all four assets are present with
-   `gh release view vX.Y.Z --json assets`.
+The automated release pipeline lives in `.github/workflows/release.yml` and
+publishes both Windows and Android artifacts together with SHA-256 checksums.
+See [docs/RELEASING.md](docs/RELEASING.md) for current versioning, secrets, and
+manual release triggers.
 
 To check a connected phone before testing, run `adb devices -l`. Only test or
 publish after the APK installs and the controller, gyro, touch-release, and

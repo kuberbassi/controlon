@@ -221,16 +221,16 @@ fn show_main_window(app: &AppHandle) {
 pub fn run() {
     configure_webview2_memory_args();
 
-    let launched_from_startup = startup::has_tray_arg(std::env::args());
+    let launched_from_startup = startup::has_autostart_arg(std::env::args());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !startup::has_tray_arg(args) {
+            if !startup::has_autostart_arg(args) {
                 show_main_window(app);
             }
         }))
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let app_data_dir = app.path().app_data_dir()?;
+            updater::cleanup_updates_dir(&app_data_dir);
             let mut loaded_settings = settings::load(&app_data_dir);
             let active_dir = settings::active_data_dir(&app_data_dir);
 
@@ -293,16 +293,20 @@ pub fn run() {
                     "check_updates" => {
                         let app_c = app.clone();
                         tauri::async_runtime::spawn(async move {
-                            let has_cached = app_c
+                            let (auto_update, has_cached) = app_c
                                 .try_state::<AppState>()
-                                .and_then(|st| {
-                                    st.latest_update
+                                .map(|st| {
+                                    let auto = st.settings.lock().ok().map(|s| s.auto_update).unwrap_or(true);
+                                    let cached = st
+                                        .latest_update
                                         .lock()
                                         .ok()
-                                        .and_then(|g| g.as_ref().map(|i| i.update_available))
+                                        .and_then(|g| g.as_ref().map(|i| i.update_available && i.download_url.is_some()))
+                                        .unwrap_or(false);
+                                    (auto, cached)
                                 })
-                                .unwrap_or(false);
-                            let _ = updater::run_check_or_install(&app_c, has_cached, true).await;
+                                .unwrap_or((true, false));
+                            let _ = updater::run_check_or_install(&app_c, auto_update || has_cached, true).await;
                         });
                     }
                     "quit" => exit_app_cleanly(app),

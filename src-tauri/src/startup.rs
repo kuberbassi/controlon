@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-pub const TRAY_ARG: &str = "--tray";
+pub const AUTOSTART_ARG: &str = "--autostart";
+const LEGACY_TRAY_ARG: &str = "--tray";
 
 #[cfg(windows)]
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -16,16 +17,19 @@ const LEGACY_VALUE_NAMES: &[&str] = &["ControlON", "controlon-desktop"];
 
 /// Builds the quoted Windows Run command string for silent tray startup.
 pub fn build_run_command(exe_path: &Path) -> String {
-    format!("\"{}\" {TRAY_ARG}", exe_path.display())
+    format!("\"{}\" {AUTOSTART_ARG}", exe_path.display())
 }
 
-/// Returns true if process argv includes `--tray`.
-pub fn has_tray_arg<I, S>(args: I) -> bool
+/// Returns true if process argv includes `--autostart` (or legacy `--tray`).
+pub fn has_autostart_arg<I, S>(args: I) -> bool
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    args.into_iter().any(|arg| arg.as_ref() == TRAY_ARG)
+    args.into_iter().any(|arg| {
+        let s = arg.as_ref();
+        s == AUTOSTART_ARG || s == LEGACY_TRAY_ARG
+    })
 }
 
 #[cfg(windows)]
@@ -351,14 +355,16 @@ mod tests {
         ));
         assert_eq!(
             cmd,
-            "\"C:\\Users\\me\\AppData\\Local\\ControlON\\controlon-desktop.exe\" --tray"
+            "\"C:\\Users\\me\\AppData\\Local\\ControlON\\controlon-desktop.exe\" --autostart"
         );
     }
 
     #[test]
-    fn detects_tray_flag_exact_match() {
-        assert!(has_tray_arg(["controlon-desktop.exe", "--tray"]));
-        assert!(!has_tray_arg(["controlon-desktop.exe"]));
-        assert!(!has_tray_arg(["controlon-desktop.exe", "--tray-extra"]));
+    fn detects_autostart_and_legacy_tray_flag_exact_match() {
+        assert!(has_autostart_arg(["controlon-desktop.exe", "--autostart"]));
+        assert!(has_autostart_arg(["controlon-desktop.exe", "--tray"]));
+        assert!(!has_autostart_arg(["controlon-desktop.exe"]));
+        assert!(!has_autostart_arg(["controlon-desktop.exe", "--autostart-extra"]));
+        assert!(!has_autostart_arg(["controlon-desktop.exe", "--tray-extra"]));
     }
 }

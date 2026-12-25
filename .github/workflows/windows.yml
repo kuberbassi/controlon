@@ -16,8 +16,6 @@ on:
       - .cargo/**
       - .github/workflows/windows.yml
   pull_request:
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +23,6 @@ permissions:
 
 jobs:
   installer:
-    if: github.event_name != 'release'
     runs-on: windows-latest
     steps:
       - name: Get the code
@@ -68,122 +65,3 @@ jobs:
           name: controlon-windows-preview
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
-
-  release:
-    if: github.event_name == 'release'
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-    steps:
-      - name: Get the code
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Validate release tag version
-        shell: pwsh
-        run: |
-          $version = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -ne "v$version") {
-            throw "Published release tag '$env:GITHUB_REF_NAME' must match the app version 'v$version'."
-          }
-
-      - name: Check updater signing key
-        id: release-mode
-        shell: pwsh
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
-            "mode=prebuilt" >> $env:GITHUB_OUTPUT
-            Write-Output "No hosted signing key is configured; the workflow will validate the signed assets already attached to this release."
-          } else {
-            "mode=build" >> $env:GITHUB_OUTPUT
-          }
-
-      - name: Set up Rust
-        if: steps.release-mode.outputs.mode == 'build'
-        uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          cache: false
-
-      - name: Set up Node
-        if: steps.release-mode.outputs.mode == 'build'
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Set up .NET
-        if: steps.release-mode.outputs.mode == 'build'
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Install NSIS
-        if: steps.release-mode.outputs.mode == 'build'
-        run: choco install nsis --no-progress -y
-
-      - name: Install packages
-        if: steps.release-mode.outputs.mode == 'build'
-        run: npm.cmd ci
-
-      - name: Build ViGEm helper
-        if: steps.release-mode.outputs.mode == 'build'
-        run: dotnet publish windows/ControlON.ViGEmHost/ControlON.ViGEmHost.csproj --configuration Release --runtime win-x64
-
-      - name: Build signed installer
-        if: steps.release-mode.outputs.mode == 'build'
-        run: npx.cmd tauri build --bundles nsis
-
-      - name: Publish updater metadata
-        if: steps.release-mode.outputs.mode == 'build'
-        shell: pwsh
-        run: |
-          $bundleDir = "src-tauri/target/release/bundle/nsis"
-          $version = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
-          $installerPath = Join-Path $bundleDir "ControlON_${version}_x64-setup.exe"
-          if (-not (Test-Path -LiteralPath $installerPath)) { throw "The NSIS installer for version $version was not generated." }
-          $signaturePath = "$installerPath.sig"
-          if (-not (Test-Path -LiteralPath $signaturePath)) { throw "The signed updater artifact was not generated." }
-          $releaseInstaller = Join-Path $bundleDir "ControlON-Windows-x64-setup.exe"
-          Copy-Item -LiteralPath $installerPath -Destination $releaseInstaller -Force
-          Copy-Item -LiteralPath $signaturePath -Destination "$releaseInstaller.sig" -Force
-          $manifestPath = Join-Path $bundleDir "latest.json"
-          & pwsh -NoProfile -File scripts/create-tauri-updater-manifest.ps1 `
-            -Version $version `
-            -Tag $env:GITHUB_REF_NAME `
-            -Repository $env:GITHUB_REPOSITORY `
-            -BundleDirectory $bundleDir `
-            -OutputPath $manifestPath
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release upload $env:GITHUB_REF_NAME `
-            $releaseInstaller `
-            "$releaseInstaller.sig" `
-            $manifestPath `
-            --repo $env:GITHUB_REPOSITORY `
-            --clobber
-
-      - name: Validate prebuilt release assets
-        if: steps.release-mode.outputs.mode == 'prebuilt'
-        shell: pwsh
-        run: |
-          $assetDirectory = Join-Path $env:RUNNER_TEMP "controlon-release-assets"
-          New-Item -ItemType Directory -Force -Path $assetDirectory | Out-Null
-          gh release download $env:GITHUB_REF_NAME `
-            --repo $env:GITHUB_REPOSITORY `
-            --dir $assetDirectory `
-            --pattern "ControlON-Windows-x64-setup.exe" `
-            --pattern "ControlON-Windows-x64-setup.exe.sig" `
-            --pattern "ControlON-Android.apk" `
-            --pattern "latest.json"
-          if ($LASTEXITCODE -ne 0) { throw "Could not download the signed release assets for validation." }
-
-          $version = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
-          & ./scripts/validate-release-assets.ps1 `
-            -AssetDirectory $assetDirectory `
-            -Version $version `
-            -Tag $env:GITHUB_REF_NAME `
-            -Repository $env:GITHUB_REPOSITORY

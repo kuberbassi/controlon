@@ -5,6 +5,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseTaskRequested = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true)
+}
+
 android {
     namespace = "com.kuberbassi.controlon"
     compileSdk = 36
@@ -26,10 +30,27 @@ android {
             val signingFile = rootProject.file("keystore.properties")
             if (signingFile.exists()) {
                 val values = Properties().apply { signingFile.inputStream().use { load(it) } }
-                storeFile = rootProject.file(values.getProperty("storeFile"))
-                storePassword = values.getProperty("storePassword")
-                keyAlias = values.getProperty("keyAlias")
-                keyPassword = values.getProperty("keyPassword")
+                val requiredKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+                val missingKeys = requiredKeys.filter { values.getProperty(it).isNullOrBlank() }
+                if (releaseTaskRequested && missingKeys.isNotEmpty()) {
+                    throw GradleException(
+                        "Release signing config android/keystore.properties is missing: ${missingKeys.joinToString(", ")}"
+                    )
+                }
+                if (missingKeys.isEmpty()) {
+                    val ksFile = rootProject.file(values.getProperty("storeFile"))
+                    if (releaseTaskRequested && !ksFile.exists()) {
+                        throw GradleException("Release keystore file not found: ${ksFile.absolutePath}")
+                    }
+                    storeFile = ksFile
+                    storePassword = values.getProperty("storePassword")
+                    keyAlias = values.getProperty("keyAlias")
+                    keyPassword = values.getProperty("keyPassword")
+                }
+            } else if (releaseTaskRequested) {
+                throw GradleException(
+                    "Release signing is not configured. Provide ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD secrets (or android/keystore.properties)."
+                )
             }
         }
     }
@@ -52,7 +73,7 @@ android {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("com.google.android.material:material:1.14.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }
-

@@ -1,25 +1,39 @@
-//! Signed GitHub Releases auto-updater coordinator built on `tauri-plugin-updater`.
+//! GitHub Releases silent auto-updater ported from the Mimora reference implementation.
 
 use crate::{host::HostService, AppState};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_updater::UpdaterExt;
 
-const RELEASES_PAGE: &str = "https://github.com/kuberbassi/controlon/releases/latest";
+pub const REPO_URL: &str = "https://github.com/kuberbassi/controlon";
+const LATEST_RELEASE_API: &str = "https://api.github.com/repos/kuberbassi/controlon/releases/latest";
+const ALLOWED_RELEASE_DOWNLOAD_PREFIX: &str =
+    "https://github.com/kuberbassi/controlon/releases/download/";
+const INSTALLER_ARGS: [&str; 3] = ["/S", "/UPDATE", "/R"];
+const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(10);
+const PERIODIC_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 static UPDATE_BUSY: AtomicBool = AtomicBool::new(false);
 static TRAY_STATUS_GEN: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo {
     pub current_version: String,
     pub latest_version: String,
     pub update_available: bool,
-    pub notes: String,
     pub release_url: String,
+    pub download_url: Option<String>,
+    pub asset_name: Option<String>,
+    pub asset_size: u64,
+    pub sha256_digest: Option<String>,
+    pub notes: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -56,9 +70,63 @@ impl Drop for UpdateBusyGuard {
     }
 }
 
+fn parse_semver_tuple(raw: &str) -> Option<(u64, u64, u64)> {
+    let cleaned = raw.trim().trim_start_matches(['v', 'V']);
+    let core = cleaned.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver_tuple(current), parse_semver_tuple(latest)) {
+        (Some(cur), Some(lat)) => lat > cur,
+        _ => false,
+    }
+}
+
+fn select_installer_asset(
+    assets: &[serde_json::Value],
+) -> Option<(String, String, u64, Option<String>)> {
+    let pick = |predicate: &dyn Fn(&str) -> bool| -> Option<(String, String, u64, Option<String>)> {
+        for asset in assets {
+            let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let lower = name.to_lowercase();
+            if predicate(&lower) {
+                let url = asset
+                    .get("browser_download_url")
+                    .and_then(|v| v.as_str())?
+                    .to_string();
+                let size = asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+                let digest = asset
+                    .get("digest")
+                    .and_then(|v| v.as_str())
+                    .and_then(|d| d.strip_prefix("sha256:"))
+                    .map(|s| s.to_lowercase());
+                return Some((name.to_string(), url, size, digest));
+            }
+        }
+        None
+    };
+
+    // Standard name: ControlON-<version>-windows-x64-setup.exe; fall back to legacy names.
+    pick(&|n| n.ends_with("-windows-x64-setup.exe"))
+        .or_else(|| pick(&|n| n.ends_with("-setup.exe")))
+        .or_else(|| pick(&|n| n.ends_with(".exe")))
+        .or_else(|| pick(&|n| n.ends_with(".msi")))
+}
+
+fn is_allowed_release_download_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    trimmed.starts_with(ALLOWED_RELEASE_DOWNLOAD_PREFIX)
+        || trimmed.starts_with("https://objects.githubusercontent.com/")
+}
+
 fn idle_tray_label(cached: Option<&UpdateInfo>) -> String {
     match cached {
-        Some(info) if info.update_available => {
+        Some(info) if info.update_available && info.download_url.is_some() => {
             format!("Install Update (v{})", info.latest_version)
         }
         _ => "Check for Updates".to_owned(),
@@ -95,130 +163,314 @@ fn schedule_tray_reset(app: AppHandle) {
     });
 }
 
-fn build_updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
-    let before_exit_app = app.clone();
-    app.updater_builder()
-        .on_before_exit(move || {
-            if let Some(state) = before_exit_app.try_state::<AppState>() {
-                state.quit.store(true, Ordering::Release);
-            }
-            if let Some(host) = before_exit_app.try_state::<HostService>() {
-                host.shutdown();
-            }
-            before_exit_app.cleanup_before_exit();
-        })
-        .build()
-        .map_err(|error| format!("Updater is not configured: {error}"))
+fn cached_update(app: &AppHandle) -> Option<UpdateInfo> {
+    app.try_state::<AppState>()
+        .and_then(|st| st.latest_update.lock().ok().and_then(|g| g.clone()))
 }
 
-async fn download_and_install_update(
+fn set_cached_update(app: &AppHandle, value: Option<UpdateInfo>) {
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut guard) = state.latest_update.lock() {
+            *guard = value;
+        }
+    }
+}
+
+pub async fn check_for_update(current_version: &str) -> Result<UpdateInfo, String> {
+    let http = reqwest::Client::builder()
+        .user_agent(format!("ControlON/{current_version}"))
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| format!("Failed to create HTTP client: {e}"))?;
+
+    let res = http
+        .get(LATEST_RELEASE_API)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Update check failed: {e}"))?;
+
+    if res.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err("No public release found on GitHub yet.".into());
+    }
+    if res.status() == reqwest::StatusCode::FORBIDDEN
+        || res.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+    {
+        return Err("GitHub API rate limit reached; try again shortly.".into());
+    }
+    if !res.status().is_success() {
+        return Err(format!("GitHub returned HTTP {}", res.status()));
+    }
+
+    let body: serde_json::Value = res
+        .json()
+        .await
+        .map_err(|e| format!("Invalid GitHub release payload: {e}"))?;
+
+    let raw_tag = body
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(current_version);
+    let latest_version = raw_tag.trim().trim_start_matches(['v', 'V']).to_string();
+    let release_url = body
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{REPO_URL}/releases/latest"));
+    let notes = body
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let assets = body
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    let chosen = select_installer_asset(assets);
+    let (asset_name, download_url, asset_size, sha256_digest) = match chosen {
+        Some((name, url, sz, dig)) => (Some(name), Some(url), sz, dig),
+        None => (None, None, 0, None),
+    };
+
+    Ok(UpdateInfo {
+        current_version: current_version.to_string(),
+        latest_version: latest_version.clone(),
+        update_available: is_newer_version(current_version, &latest_version),
+        release_url,
+        download_url,
+        asset_name,
+        asset_size,
+        sha256_digest,
+        notes,
+    })
+}
+
+pub async fn download_installer(
     app: &AppHandle,
-    update: tauri_plugin_updater::Update,
-) -> Result<(), String> {
-    let version = update.version.clone();
-    TRAY_STATUS_GEN.fetch_add(1, Ordering::SeqCst);
-    let _ = app.emit("update-installing", true);
-    update_tray_label(app, &format!("Downloading v{version}… 0%"), false);
+    app_data_dir: &Path,
+    info: &UpdateInfo,
+    current_version: &str,
+) -> Result<PathBuf, String> {
+    let url = info
+        .download_url
+        .as_deref()
+        .filter(|u| is_allowed_release_download_url(u))
+        .ok_or_else(|| {
+            "Release download URL is missing or points outside the official ControlON GitHub repository."
+                .to_string()
+        })?;
+
+    let asset_name = info
+        .asset_name
+        .as_deref()
+        .unwrap_or("ControlON-update-setup.exe");
+    let safe_name: String = asset_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+
+    let updates_dir = app_data_dir.join("updates");
+    fs::create_dir_all(&updates_dir).map_err(|e| e.to_string())?;
+    let dest = updates_dir.join(&safe_name);
+    let part = updates_dir.join(format!("{safe_name}.part"));
+
+    let client = reqwest::Client::builder()
+        .user_agent(format!("ControlON/{current_version}"))
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(300))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let mut res = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Installer download failed: {e}"))?;
+    if !res.status().is_success() {
+        return Err(format!("Installer download returned HTTP {}", res.status()));
+    }
+
+    let total_bytes = res.content_length().unwrap_or(info.asset_size);
+    let mut out = File::create(&part).map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut downloaded: u64 = 0;
+    let mut first_two = [0u8; 2];
+    let mut header_seen: usize = 0;
+    let mut last_emit = Instant::now();
+    let mut last_tray_bucket: i16 = -1;
+
+    update_tray_label(app, &format!("Downloading v{}… 0%", info.latest_version), false);
     let _ = app.emit(
         "update-progress",
         UpdateProgress {
             stage: "downloading".into(),
             downloaded_bytes: 0,
-            total_bytes: 0,
+            total_bytes,
             percent: 0,
         },
     );
 
-    let mut downloaded: u64 = 0;
-    let mut last_emit = Instant::now();
-    let mut last_tray_bucket: i16 = -1;
-    let app_chunk = app.clone();
-    let app_finish = app.clone();
-    let version_chunk = version.clone();
-    let version_finish = version.clone();
-
-    let bytes = match update
-        .download(
-            move |chunk_len, content_len| {
-                downloaded = downloaded.saturating_add(chunk_len as u64);
-                let total = content_len.unwrap_or(0);
-                if last_emit.elapsed() >= Duration::from_millis(100) {
-                    last_emit = Instant::now();
-                    let pct = if total > 0 {
-                        ((downloaded as f64 / total as f64) * 96.0).min(96.0) as u8
-                    } else {
-                        0
-                    };
-                    let bucket = (pct / 10) as i16;
-                    if bucket > last_tray_bucket {
-                        last_tray_bucket = bucket;
-                        update_tray_label(
-                            &app_chunk,
-                            &format!("Downloading v{version_chunk}… {pct}%"),
-                            false,
-                        );
-                    }
-                    let _ = app_chunk.emit(
-                        "update-progress",
-                        UpdateProgress {
-                            stage: "downloading".into(),
-                            downloaded_bytes: downloaded,
-                            total_bytes: total,
-                            percent: pct,
-                        },
-                    );
-                }
-            },
-            move || {
-                update_tray_label(&app_finish, &format!("Verifying v{version_finish}…"), false);
-                let _ = app_finish.emit(
-                    "update-progress",
-                    UpdateProgress {
-                        stage: "verifying".into(),
-                        downloaded_bytes: 0,
-                        total_bytes: 0,
-                        percent: 98,
-                    },
-                );
-            },
-        )
+    while let Some(chunk) = res
+        .chunk()
         .await
+        .map_err(|e| format!("Installer download interrupted: {e}"))?
     {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            let msg = format!("Update v{version} download failed: {error}");
-            let _ = app.emit("update-installing", false);
-            let _ = app.emit("update-error", msg.clone());
-            let cached = app
-                .try_state::<AppState>()
-                .and_then(|st| st.latest_update.lock().ok().and_then(|g| g.clone()));
-            update_tray_label(app, &idle_tray_label(cached.as_ref()), true);
-            return Err(msg);
+        for &b in chunk.iter() {
+            if header_seen < 2 {
+                first_two[header_seen] = b;
+                header_seen += 1;
+            } else {
+                break;
+            }
         }
-    };
+        out.write_all(&chunk).map_err(|e| e.to_string())?;
+        hasher.update(&chunk);
+        downloaded += chunk.len() as u64;
 
-    update_tray_label(app, &format!("Installing v{version}…"), false);
+        if last_emit.elapsed() >= Duration::from_millis(100) {
+            last_emit = Instant::now();
+            let pct = if total_bytes > 0 {
+                ((downloaded as f64 / total_bytes as f64) * 96.0).min(96.0) as u8
+            } else {
+                0
+            };
+            let bucket = (pct / 10) as i16;
+            if bucket > last_tray_bucket {
+                last_tray_bucket = bucket;
+                update_tray_label(
+                    app,
+                    &format!("Downloading v{}… {pct}%", info.latest_version),
+                    false,
+                );
+            }
+            let _ = app.emit(
+                "update-progress",
+                UpdateProgress {
+                    stage: "downloading".into(),
+                    downloaded_bytes: downloaded,
+                    total_bytes,
+                    percent: pct,
+                },
+            );
+        }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    drop(out);
+
+    update_tray_label(app, &format!("Verifying v{}…", info.latest_version), false);
     let _ = app.emit(
         "update-progress",
         UpdateProgress {
-            stage: "installing".into(),
-            downloaded_bytes: bytes.len() as u64,
-            total_bytes: bytes.len() as u64,
-            percent: 100,
+            stage: "verifying".into(),
+            downloaded_bytes: downloaded,
+            total_bytes: total_bytes.max(downloaded),
+            percent: 98,
         },
     );
 
-    if let Err(error) = update.install(bytes) {
-        let msg = format!("Update v{version} installation failed: {error}");
-        let _ = app.emit("update-installing", false);
-        let _ = app.emit("update-error", msg.clone());
-        let cached = app
-            .try_state::<AppState>()
-            .and_then(|st| st.latest_update.lock().ok().and_then(|g| g.clone()));
-        update_tray_label(app, &idle_tray_label(cached.as_ref()), true);
-        return Err(msg);
+    if downloaded == 0 || (safe_name.to_lowercase().ends_with(".exe") && &first_two != b"MZ") {
+        let _ = fs::remove_file(&part);
+        return Err("Downloaded file is not a valid Windows installer.".into());
     }
 
+    if let Some(expected) = &info.sha256_digest {
+        let actual = hex::encode(hasher.finalize());
+        if !actual.eq_ignore_ascii_case(expected) {
+            let _ = fs::remove_file(&part);
+            return Err("Installer SHA-256 verification failed.".into());
+        }
+    }
+
+    if dest.exists() {
+        let _ = fs::remove_file(&dest);
+    }
+    fs::rename(&part, &dest).map_err(|e| e.to_string())?;
+
+    update_tray_label(app, &format!("Installing v{}…", info.latest_version), false);
+    let _ = app.emit(
+        "update-progress",
+        UpdateProgress {
+            stage: "launching".into(),
+            downloaded_bytes: downloaded,
+            total_bytes: downloaded,
+            percent: 100,
+        },
+    );
+    Ok(dest)
+}
+
+pub fn spawn_installer(installer_path: &Path) -> Result<(), String> {
+    let lower = installer_path.to_string_lossy().to_lowercase();
+    if lower.ends_with(".msi") {
+        Command::new("msiexec")
+            .args(["/i", &installer_path.to_string_lossy(), "/passive"])
+            .spawn()
+            .map_err(|e| format!("Failed to launch MSI installer: {e}"))?;
+    } else {
+        // Per-user NSIS installer: /S silent (no UAC), /UPDATE preserves data, /R relaunches.
+        Command::new(installer_path)
+            .args(INSTALLER_ARGS)
+            .spawn()
+            .map_err(|e| format!("Failed to launch setup installer: {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn cleanup_updates_dir(app_data_dir: &Path) {
+    let dir = app_data_dir.join("updates");
+    if dir.exists() {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+async fn apply_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String> {
+    let app_data_dir = app
+        .try_state::<AppState>()
+        .map(|st| st.app_data_dir.clone())
+        .ok_or_else(|| "Application state is unavailable.".to_owned())?;
+    let current_version = app.package_info().version.to_string();
+
+    TRAY_STATUS_GEN.fetch_add(1, Ordering::SeqCst);
+    let _ = app.emit("update-installing", true);
+
+    let installer_path = match download_installer(app, &app_data_dir, info, &current_version).await {
+        Ok(path) => path,
+        Err(err) => {
+            let _ = app.emit("update-installing", false);
+            let _ = app.emit("update-error", err.clone());
+            update_tray_label(app, &idle_tray_label(cached_update(app).as_ref()), true);
+            return Err(err);
+        }
+    };
+
+    if let Some(state) = app.try_state::<AppState>() {
+        state.quit.store(true, Ordering::Release);
+    }
+    if let Some(host) = app.try_state::<HostService>() {
+        host.shutdown();
+    }
+
+    if let Err(err) = spawn_installer(&installer_path) {
+        if let Some(state) = app.try_state::<AppState>() {
+            state.quit.store(false, Ordering::Release);
+        }
+        let _ = app.emit("update-installing", false);
+        let _ = app.emit("update-error", err.clone());
+        update_tray_label(app, &idle_tray_label(cached_update(app).as_ref()), true);
+        return Err(err);
+    }
+
+    app.exit(0);
     Ok(())
 }
 
@@ -235,8 +487,11 @@ pub async fn run_check_or_install(
     let _ = app.emit("update-checking", true);
     update_tray_label(app, "Checking for Updates…", false);
 
-    let updater = match build_updater(app) {
-        Ok(u) => u,
+    let info = match check_for_update(&current_version).await {
+        Ok(info) => {
+            let _ = app.emit("update-checking", false);
+            info
+        }
         Err(err) => {
             let _ = app.emit("update-checking", false);
             if surface_errors {
@@ -244,45 +499,15 @@ pub async fn run_check_or_install(
                 update_tray_label(app, "Update Check Failed", true);
                 schedule_tray_reset(app.clone());
             } else {
-                let cached = app
-                    .try_state::<AppState>()
-                    .and_then(|st| st.latest_update.lock().ok().and_then(|g| g.clone()));
-                update_tray_label(app, &idle_tray_label(cached.as_ref()), true);
+                update_tray_label(app, &idle_tray_label(cached_update(app).as_ref()), true);
             }
             return Err(err);
         }
     };
 
-    let check_res = updater
-        .check()
-        .await
-        .map_err(|error| format!("Could not check GitHub Releases: {error}"));
-    let _ = app.emit("update-checking", false);
-
-    let maybe_update = match check_res {
-        Ok(u) => u,
-        Err(err) => {
-            if surface_errors {
-                let _ = app.emit("update-error", err.clone());
-                update_tray_label(app, "Update Check Failed", true);
-                schedule_tray_reset(app.clone());
-            } else {
-                let cached = app
-                    .try_state::<AppState>()
-                    .and_then(|st| st.latest_update.lock().ok().and_then(|g| g.clone()));
-                update_tray_label(app, &idle_tray_label(cached.as_ref()), true);
-            }
-            return Err(err);
-        }
-    };
-
-    let Some(update) = maybe_update else {
-        if let Some(state) = app.try_state::<AppState>() {
-            if let Ok(mut guard) = state.latest_update.lock() {
-                *guard = None;
-            }
-        }
-        let _ = app.emit("update-checked", Option::<UpdateInfo>::None);
+    if !info.update_available {
+        set_cached_update(app, Some(info.clone()));
+        let _ = app.emit("update-checked", info.clone());
         if surface_errors {
             update_tray_label(app, &format!("Up to date (v{current_version})"), true);
             schedule_tray_reset(app.clone());
@@ -291,39 +516,33 @@ pub async fn run_check_or_install(
         }
         return Ok(UpdateCheckResult {
             status: "up-to-date".into(),
-            message: "You are on the latest version.".into(),
-            info: None,
-        });
-    };
-
-    let info = UpdateInfo {
-        current_version,
-        latest_version: update.version.clone(),
-        update_available: true,
-        notes: update.body.clone().unwrap_or_default(),
-        release_url: RELEASES_PAGE.to_owned(),
-    };
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(mut guard) = state.latest_update.lock() {
-            *guard = Some(info.clone());
-        }
-    }
-    let _ = app.emit("update-checked", Some(info.clone()));
-    let _ = app.emit("update-available", info.clone());
-
-    if !install {
-        update_tray_label(app, &idle_tray_label(Some(&info)), true);
-        return Ok(UpdateCheckResult {
-            status: "available".into(),
-            message: format!(
-                "Update v{} is available on GitHub Releases.",
-                info.latest_version
-            ),
+            message: format!("You are up to date (v{current_version})."),
             info: Some(info),
         });
     }
 
-    download_and_install_update(app, update).await?;
+    set_cached_update(app, Some(info.clone()));
+    let _ = app.emit("update-checked", info.clone());
+    let _ = app.emit("update-available", info.clone());
+
+    if !install || info.download_url.is_none() {
+        update_tray_label(app, &idle_tray_label(Some(&info)), true);
+        let msg = if info.download_url.is_some() {
+            format!("Update v{} is available on GitHub Releases.", info.latest_version)
+        } else {
+            format!(
+                "Update v{} is available, but no Windows installer asset was found.",
+                info.latest_version
+            )
+        };
+        return Ok(UpdateCheckResult {
+            status: "available".into(),
+            message: msg,
+            info: Some(info),
+        });
+    }
+
+    apply_update(app, &info).await?;
     Ok(UpdateCheckResult {
         status: "installing".into(),
         message: format!("Installing update v{}…", info.latest_version),
@@ -333,26 +552,110 @@ pub async fn run_check_or_install(
 
 pub fn spawn_background_loop(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(4)).await;
+        tokio::time::sleep(STARTUP_CHECK_DELAY).await;
         loop {
-            let (auto_check, auto_install) = app
+            let auto_update = app
                 .try_state::<AppState>()
-                .and_then(|st| {
-                    st.settings
-                        .lock()
-                        .ok()
-                        .map(|s| (s.auto_check_updates, s.install_updates_on_restart))
-                })
-                .unwrap_or((false, false));
-            if auto_check {
+                .and_then(|st| st.settings.lock().ok().map(|s| s.auto_update))
+                .unwrap_or(true);
+            if auto_update {
+                // Defer unattended restart while a phone controller is actively connected.
                 let is_idle = app
                     .try_state::<HostService>()
                     .map(|h| h.connected_count() == 0)
                     .unwrap_or(true);
-                let should_install = auto_install && is_idle;
-                let _ = run_check_or_install(&app, should_install, false).await;
+                let _ = run_check_or_install(&app, is_idle, false).await;
             }
-            tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
+            tokio::time::sleep(PERIODIC_CHECK_INTERVAL).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn semver_comparison_handles_multi_digit_and_tags() {
+        assert!(is_newer_version("2.0.3", "v2.0.4"));
+        assert!(is_newer_version("2.0.9", "v2.0.10"));
+        assert!(is_newer_version("2.0.3", "v2.1.0-beta.1"));
+        assert!(!is_newer_version("2.0.3", "v2.0.3"));
+        assert!(!is_newer_version("2.1.0", "v2.0.9"));
+        assert!(!is_newer_version("2.0.3", "invalid"));
+    }
+
+    #[test]
+    fn installer_selection_prefers_standard_windows_x64_name() {
+        let assets = vec![
+            json!({
+                "name": "ControlON-2.0.4-windows-x64.msi",
+                "browser_download_url": "https://github.com/kuberbassi/controlon/releases/download/v2.0.4/ControlON-2.0.4-windows-x64.msi",
+                "size": 1
+            }),
+            json!({
+                "name": "ControlON_2.0.4_x64-setup.exe",
+                "browser_download_url": "https://github.com/kuberbassi/controlon/releases/download/v2.0.4/ControlON_2.0.4_x64-setup.exe",
+                "size": 2
+            }),
+            json!({
+                "name": "ControlON-2.0.4-windows-x64-setup.exe",
+                "browser_download_url": "https://github.com/kuberbassi/controlon/releases/download/v2.0.4/ControlON-2.0.4-windows-x64-setup.exe",
+                "size": 3,
+                "digest": "sha256:ABCDEF123456"
+            }),
+        ];
+        let picked = select_installer_asset(&assets).unwrap();
+        assert_eq!(picked.0, "ControlON-2.0.4-windows-x64-setup.exe");
+        assert_eq!(picked.2, 3);
+        assert_eq!(picked.3.as_deref(), Some("abcdef123456"));
+    }
+
+    #[test]
+    fn installer_selection_falls_back_to_legacy_and_msi() {
+        let legacy = vec![json!({
+            "name": "ControlON-Windows-x64-setup.exe",
+            "browser_download_url": "https://github.com/kuberbassi/controlon/releases/download/v2.0.3/ControlON-Windows-x64-setup.exe",
+            "size": 10
+        })];
+        assert_eq!(
+            select_installer_asset(&legacy).unwrap().0,
+            "ControlON-Windows-x64-setup.exe"
+        );
+
+        let msi = vec![json!({
+            "name": "ControlON-2.0.4-windows-x64.msi",
+            "browser_download_url": "https://github.com/kuberbassi/controlon/releases/download/v2.0.4/ControlON-2.0.4-windows-x64.msi",
+            "size": 10
+        })];
+        assert_eq!(
+            select_installer_asset(&msi).unwrap().0,
+            "ControlON-2.0.4-windows-x64.msi"
+        );
+    }
+
+    #[test]
+    fn installer_runs_silently_and_relaunches() {
+        assert_eq!(INSTALLER_ARGS, ["/S", "/UPDATE", "/R"]);
+    }
+
+    #[test]
+    fn release_download_url_policy_rejects_untrusted_origins() {
+        assert!(is_allowed_release_download_url(
+            "https://github.com/kuberbassi/controlon/releases/download/v2.0.4/ControlON-2.0.4-windows-x64-setup.exe"
+        ));
+        assert!(is_allowed_release_download_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/123"
+        ));
+        assert!(!is_allowed_release_download_url(
+            "https://github.com/evil/controlon/releases/download/v2.0.4/ControlON.exe"
+        ));
+        assert!(!is_allowed_release_download_url(
+            "https://evil.example.com/setup.exe"
+        ));
+        assert!(!is_allowed_release_download_url(
+            "http://github.com/kuberbassi/controlon/releases/download/v2.0.4/ControlON.exe"
+        ));
+    }
 }

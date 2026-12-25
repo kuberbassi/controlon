@@ -134,102 +134,85 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         if (!connected) {
             uiHandler.postDelayed({ if (!connected && !isFinishing) showConnectDialog() }, 250)
         }
+        AppUpdater.cleanupUpdatesDir(this)
+        AppUpdater.schedulePeriodicCheck(this)
         uiHandler.postDelayed({ if (!isFinishing) checkForAppUpdate() }, 1_000L)
     }
 
     private fun checkForAppUpdate(showUpToDate: Boolean = false) {
         Thread({
-            var connection: java.net.HttpURLConnection? = null
-            try {
-                val repository = BuildConfig.GITHUB_REPOSITORY
-                val releasePage = "https://github.com/$repository/releases/latest"
-                val url = java.net.URL("https://api.github.com/repos/$repository/releases/latest")
-                connection = (url.openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "ControlON-Android")
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                }
-                check(connection.responseCode == 200) {
-                    "Release check returned HTTP ${connection.responseCode}."
-                }
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val json = org.json.JSONObject(body)
-                val latestTag = json.optString("tag_name", "").removePrefix("v").trim()
-                check(latestTag.isNotEmpty()) { "The latest release has no version tag." }
-                val currentVersion = packageManager.getPackageInfo(packageName, 0).versionName
-                    ?.removePrefix("v")?.trim() ?: error("The installed app version is unavailable.")
-                if (!isNewerVersion(latestTag, currentVersion)) {
-                    if (showUpToDate) {
-                        uiHandler.post { Toast.makeText(this, "ControlON is up to date.", Toast.LENGTH_SHORT).show() }
+            val result = AppUpdater.checkAndInstallIfNewer(applicationContext)
+            uiHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                when (result) {
+                    is AppUpdater.InstallResult.UpToDate -> {
+                        if (showUpToDate) {
+                            Toast.makeText(this, "ControlON is up to date.", Toast.LENGTH_SHORT).show()
+                        }
                     }
-                    return@Thread
-                }
-
-                var apkUrl = json.optString("html_url").ifBlank { releasePage }
-                val assets = json.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.getJSONObject(i)
-                        if (asset.optString("name", "").endsWith(".apk")) {
-                            val candidate = asset.optString("browser_download_url")
-                            val candidateUri = runCatching { java.net.URI(candidate) }.getOrNull()
-                            if (candidateUri?.scheme == "https" && candidateUri.host == "github.com") {
-                                apkUrl = candidate
-                            }
-                            break
+                    is AppUpdater.InstallResult.InstallStarted -> {
+                        Toast.makeText(this, "Installing verified update…", Toast.LENGTH_SHORT).show()
+                    }
+                    is AppUpdater.InstallResult.PermissionRequired -> {
+                        if (showUpToDate) {
+                            showInstallPermissionDialog(result.info.latestVersion)
+                        }
+                    }
+                    is AppUpdater.InstallResult.NoApkAsset -> {
+                        if (showUpToDate) {
+                            Toast.makeText(
+                                this,
+                                "v${result.info.latestVersion} is available, but no APK was attached.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                    is AppUpdater.InstallResult.Failed -> {
+                        if (showUpToDate) {
+                            Toast.makeText(
+                                this,
+                                "Could not update: ${result.message}",
+                                Toast.LENGTH_LONG,
+                            ).show()
                         }
                     }
                 }
-                uiHandler.post {
-                    if (isFinishing || isDestroyed) return@post
-                    val showUpdate = {
-                        if (!isFinishing && !isDestroyed) {
-                            MaterialAlertDialogBuilder(this)
-                                .setTitle("Update available · v$latestTag")
-                                .setMessage("A newer version of ControlON is ready to download.")
-                                .setPositiveButton("Download") { _, _ ->
-                                    runCatching {
-                                        startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(apkUrl)))
-                                    }.onFailure { error ->
-                                        Toast.makeText(this, "Could not open the download: ${error.localizedMessage}", Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                                .setNegativeButton("Later", null)
-                                .showWithTouchHaptics()
-                        }
-                    }
-                    val pairingDialog = connectDialog
-                    if (pairingDialog?.isShowing == true) {
-                        pairingDialog.setOnDismissListener { showUpdate() }
-                    } else {
-                        showUpdate()
-                    }
-                }
-            } catch (error: Exception) {
-                android.util.Log.w("ControlON", "Could not check for app updates.", error)
-                if (showUpToDate) {
-                    uiHandler.post {
-                        Toast.makeText(this, "Could not check for updates. Try again when online.", Toast.LENGTH_LONG).show()
-                    }
-                }
-            } finally {
-                connection?.disconnect()
             }
         }, "controlon-update-check").apply { isDaemon = true }.start()
     }
 
-    private fun isNewerVersion(latest: String, current: String): Boolean {
-        val l = latest.split('.').map { it.toIntOrNull() ?: 0 }
-        val c = current.split('.').map { it.toIntOrNull() ?: 0 }
-        val maxLen = maxOf(l.size, c.size)
-        for (i in 0 until maxLen) {
-            val lv = l.getOrElse(i) { 0 }
-            val cv = c.getOrElse(i) { 0 }
-            if (lv != cv) return lv > cv
+    private fun showInstallPermissionDialog(latestVersion: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val openSettings = {
+            if (!isFinishing && !isDestroyed) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Allow app updates · v$latestVersion")
+                    .setMessage("Enable \"Install unknown apps\" once so ControlON can install verified updates automatically.")
+                    .setPositiveButton("Allow") { _, _ ->
+                        runCatching {
+                            val intent = android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName"),
+                            )
+                            startActivity(intent)
+                        }.onFailure { error ->
+                            Toast.makeText(
+                                this,
+                                "Could not open install settings: ${error.localizedMessage}",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                    .setNegativeButton("Later", null)
+                    .showWithTouchHaptics()
+            }
         }
-        return false
+        val pairingDialog = connectDialog
+        if (pairingDialog?.isShowing == true) {
+            pairingDialog.setOnDismissListener { openSettings() }
+        } else {
+            openSettings()
+        }
     }
 
     private fun applyFullscreen() {

@@ -58,6 +58,15 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          $ErrorActionPreference = "Stop"
+          $missing = @()
+          foreach ($name in @("ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD")) {
+            $value = [Environment]::GetEnvironmentVariable($name)
+            if ([string]::IsNullOrWhiteSpace($value)) { $missing += $name }
+          }
+          if ($missing.Count -gt 0) {
+            throw "Missing required Android signing secret(s): $($missing -join ', '). Release APKs must be signed with the stable release keystore."
+          }
           [IO.File]::WriteAllBytes("android/release.keystore", [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
           @(
             "storeFile=release.keystore"

@@ -123,3 +123,58 @@ if (!reduced.matches) {
     scroll((value) => { line.style.transform = `scaleY(${value})`; }, { target: story, offset: ['start 0.8', 'end 0.6'] });
   }
 }
+
+interface GitHubAsset {
+  name?: string;
+  browser_download_url?: string;
+}
+
+const RELEASE_REPO = 'kuberbassi/controlon';
+const RELEASE_FALLBACK = `https://github.com/${RELEASE_REPO}/releases/latest`;
+
+function trustedReleaseAssetUrl(asset: GitHubAsset | undefined): string {
+  if (!asset || typeof asset.browser_download_url !== 'string') return '';
+  try {
+    const url = new URL(asset.browser_download_url);
+    return url.origin === 'https://github.com' &&
+      url.pathname.startsWith(`/${RELEASE_REPO}/releases/download/`)
+      ? url.href
+      : '';
+  } catch {
+    return '';
+  }
+}
+
+function pickReleaseAsset(assets: GitHubAsset[], patterns: RegExp[]): string {
+  for (const pattern of patterns) {
+    const match = assets.find((asset) => pattern.test(asset.name || '') && trustedReleaseAssetUrl(asset));
+    if (match) return trustedReleaseAssetUrl(match);
+  }
+  return '';
+}
+
+function loadLatestRelease(): void {
+  const winBtn = document.getElementById('dl-windows') as HTMLAnchorElement | null;
+  const androidBtn = document.getElementById('dl-android') as HTMLAnchorElement | null;
+  if (!winBtn && !androidBtn) return;
+
+  fetch(`https://api.github.com/repos/${RELEASE_REPO}/releases/latest`, {
+    headers: { Accept: 'application/vnd.github+json' },
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      if (!data || !Array.isArray(data.assets)) return;
+      const assets = data.assets as GitHubAsset[];
+      const releaseUrl =
+        typeof data.html_url === 'string' && data.html_url.startsWith(`https://github.com/${RELEASE_REPO}/releases/`)
+          ? data.html_url
+          : RELEASE_FALLBACK;
+      const winUrl = pickReleaseAsset(assets, [/-windows-x64-setup\.exe$/i, /[_-]x64-setup\.exe$/i]);
+      const androidUrl = pickReleaseAsset(assets, [/-android-universal\.apk$/i, /-android.*\.apk$/i]);
+      if (winBtn) winBtn.href = winUrl || releaseUrl;
+      if (androidBtn) androidBtn.href = androidUrl || releaseUrl;
+    })
+    .catch(() => {});
+}
+
+loadLatestRelease();
