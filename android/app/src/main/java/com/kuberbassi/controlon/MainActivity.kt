@@ -1,6 +1,7 @@
 package com.kuberbassi.controlon
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.hardware.Sensor
@@ -366,14 +367,36 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+    private fun openGitHubRepo() {
+        runCatching {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/kuberbassi/controlon"))
+            )
+        }.onFailure { error ->
+            Toast.makeText(
+                this,
+                "Could not open GitHub: ${error.localizedMessage}",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
     private fun showConnectedMenu() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Connected to PC")
-            .setItems(arrayOf("Pad Settings (Gyro, Haptics, Layout)", "Test Vibration", "Disconnect")) { _, which ->
+            .setItems(
+                arrayOf(
+                    "Pad Settings (Gyro, Haptics, Layout)",
+                    "Test Vibration",
+                    "Open GitHub Repository",
+                    "Disconnect",
+                )
+            ) { _, which ->
                 when (which) {
                     0 -> showSettingsDialog()
                     1 -> testRumble()
-                    2 -> client.disconnect()
+                    2 -> openGitHubRepo()
+                    3 -> client.disconnect()
                 }
             }
             .setNegativeButton("Close", null)
@@ -871,6 +894,16 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             setOnClickListener { checkForAppUpdate(showUpToDate = true) }
         }
         content.addView(updateButton, matchWidth())
+        val githubButton = MaterialButton(
+            this,
+            null,
+            com.google.android.material.R.attr.materialButtonOutlinedStyle,
+        ).apply {
+            text = "Open on GitHub"
+            isAllCaps = false
+            setOnClickListener { openGitHubRepo() }
+        }
+        content.addView(githubButton, matchWidth())
 
         val scroll = NestedScrollView(this).apply {
             isFillViewport = false

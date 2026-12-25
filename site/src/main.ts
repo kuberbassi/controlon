@@ -170,9 +170,9 @@ function loadLatestRelease(): void {
           ? data.html_url
           : RELEASE_FALLBACK;
       const winUrl = pickReleaseAsset(assets, [/-windows-x64-setup\.exe$/i, /[_-]x64-setup\.exe$/i]);
-      const androidUrl = pickReleaseAsset(assets, [/-android-universal\.apk$/i, /-android.*\.apk$/i]);
       if (winBtn) winBtn.href = winUrl || releaseUrl;
-      if (androidBtn) androidBtn.href = androidUrl || releaseUrl;
+      // Mobile browsers can stall at 100% on GitHub's direct APK redirect, so open the latest release page.
+      if (androidBtn) androidBtn.href = releaseUrl;
     })
     .catch(() => {});
 }
