@@ -59,6 +59,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private lateinit var settingsPill: MaterialButton
     private lateinit var editBar: LinearLayout
     private var connectDialog: AlertDialog? = null
+    private var updateDialog: AlertDialog? = null
+    @Volatile
+    private var updateCheckInFlight = false
+    private var lastUpdateCheckAtMs = 0L
 
     private var connected = false
     private var scanningQr = false
@@ -141,8 +145,21 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     }
 
     private fun checkForAppUpdate(showUpToDate: Boolean = false) {
+        if (updateCheckInFlight) return
+        val now = SystemClock.elapsedRealtime()
+        if (showUpToDate && now - lastUpdateCheckAtMs < 2_500L) return
+        if (updateDialog?.isShowing == true) {
+            if (showUpToDate) updateDialog?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            return
+        }
+        updateCheckInFlight = true
+        lastUpdateCheckAtMs = now
         Thread({
-            val result = AppUpdater.checkAndInstallIfNewer(applicationContext)
+            val result = try {
+                AppUpdater.checkAndInstallIfNewer(applicationContext)
+            } finally {
+                updateCheckInFlight = false
+            }
             uiHandler.post {
                 if (isFinishing || isDestroyed) return@post
                 when (result) {
@@ -192,7 +209,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         offerAllowPermission: Boolean,
     ) {
         val showDialog = {
-            if (!isFinishing && !isDestroyed) {
+            if (!isFinishing && !isDestroyed && updateDialog?.isShowing != true) {
                 val builder = MaterialAlertDialogBuilder(this)
                     .setTitle(title)
                     .setMessage(message)
@@ -221,7 +238,11 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                         openLatestReleasePage(releaseUrl)
                     }
                 }
-                builder.showWithTouchHaptics()
+                val dialog = builder.showWithTouchHaptics()
+                dialog.setOnDismissListener {
+                    if (updateDialog === dialog) updateDialog = null
+                }
+                updateDialog = dialog
             }
         }
         val pairingDialog = connectDialog

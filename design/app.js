@@ -600,9 +600,13 @@
     });
   }
 
+  let lastUpdateCheckAt = 0;
   updateCheckBtn.addEventListener('click', async () => {
+    if (updateBusy || Date.now() - lastUpdateCheckAt < 2500) return;
     if (!invoke) return notify('Update checks run inside the installed desktop app.');
     updateBusy = true;
+    lastUpdateCheckAt = Date.now();
+    updateCheckBtn.disabled = true;
     updateCheckBtn.textContent = 'Checking…';
     renderUpdateState('Checking GitHub Releases…');
     try {
@@ -621,6 +625,7 @@
       renderUpdateState(String(error));
     } finally {
       updateBusy = false;
+      updateCheckBtn.disabled = false;
       updateCheckBtn.textContent = 'Check now';
       renderUpdateState();
     }
