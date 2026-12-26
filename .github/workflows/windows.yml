@@ -1,20 +1,6 @@
 name: Build Windows app
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - src-tauri/**
-      - design/**
-      - controlon-core/**
-      - windows/**
-      - scripts/**
-      - package.json
-      - package-lock.json
-      - Cargo.lock
-      - rust-toolchain.toml
-      - .cargo/**
-      - .github/workflows/windows.yml
   pull_request:
   workflow_dispatch:
 
@@ -23,6 +9,7 @@ permissions:
 
 jobs:
   installer:
+    timeout-minutes: 25
     runs-on: windows-latest
     steps:
       - name: Get the code

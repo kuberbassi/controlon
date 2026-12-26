@@ -1,17 +1,6 @@
 name: Build Android app
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - android/**
-      - android-native/**
-      - controlon-core/**
-      - Cargo.lock
-      - rust-toolchain.toml
-      - .cargo/**
-      - scripts/android-build.ps1
-      - .github/workflows/android.yml
   pull_request:
   workflow_dispatch:
 
@@ -21,6 +10,7 @@ permissions:
 jobs:
   apk:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - name: Get the code
         uses: actions/checkout@v7
