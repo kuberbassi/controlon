@@ -49,7 +49,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.sqrt
+import kotlin.math.hypot
 
 class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerPadView.Listener, SensorEventListener {
     private lateinit var client: ControllerClient
@@ -69,38 +69,65 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private var rumbleEnabled = true
     private var rumbleStrength = 1.0f
     private var touchHapticsEnabled = true
-    private var maxHapticsEnabled = true
+    private var analogDragHaptics = false
+    private var maxHapticsEnabled = false
     private var touchHapticStrength = 1.0f
     private var gyroTarget = GyroTarget.OFF
     private var gyroSensitivity = 1.6f
+    private var steeringSensitivity = 1.6f
+    private var gyroNoise = 0.025f
+    private var gyroResponse = 1.25f
+    private var gyroSmoothing = 24f
+    private var gyroFloor = 0.12f
+    private var invertYaw = false
+    private var invertPitch = false
+    private var gyroWhileTrigger = false
+    private var gravityAlignedAim = true
+    private var steeringHaptics = false
+    private var rumbleBoost = false
+    private var rumbleMix = 0.5f
+    private var inForeground = false
+    private val motionFilter = MotionFilter()
+    private val rotationMatrix = FloatArray(9)
+    private val screenMatrix = FloatArray(9)
+    private val orientation = FloatArray(3)
+    private var lastDisplayRotation = -1
 
-    private var lastRumbleAt = 0L
     private var lastRumbleAmp = 0
+    private var targetRumbleAmp = 0
+    private var lastRumbleUpdateAt = 0L
     private var sensorManager: SensorManager? = null
     private var gyroSensor: Sensor? = null
     private var rotationSensor: Sensor? = null
+    private var gravitySensor: Sensor? = null
+    private var gravityX = 0f
+    private var gravityY = 0f
+    private var gravityZ = 0f
     private var steeringCenter: Float? = null
-    private var filteredGyroX = 0f
-    private var filteredGyroY = 0f
-    private var lastGyroTimestamp = 0L
     private var gyroBiasX = 0f
     private var gyroBiasY = 0f
+    private var gyroBiasZ = 0f
     private var gyroCalibrationActive = false
     private var gyroCalibrationSamples = 0
     private var gyroCalibrationSumX = 0.0
     private var gyroCalibrationSumY = 0.0
+    private var gyroCalibrationSumZ = 0.0
+    private var gyroCalibrationMoving = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val rumbleAutoStop = Runnable { stopRumble() }
+    private val updateRumbleMotor = Runnable { updateGameMotor(targetRumbleAmp) }
     private val finishGyroCalibration = Runnable {
         if (!gyroCalibrationActive) return@Runnable
         gyroCalibrationActive = false
-        if (gyroCalibrationSamples >= 10) {
+        if (gyroCalibrationSamples >= 20 && !gyroCalibrationMoving) {
             gyroBiasX = (gyroCalibrationSumX / gyroCalibrationSamples).toFloat()
             gyroBiasY = (gyroCalibrationSumY / gyroCalibrationSamples).toFloat()
+            gyroBiasZ = (gyroCalibrationSumZ / gyroCalibrationSamples).toFloat()
             getPreferences(Context.MODE_PRIVATE).edit()
                 .putFloat("gyro_bias_x", gyroBiasX)
                 .putFloat("gyro_bias_y", gyroBiasY)
+                .putFloat("gyro_bias_z", gyroBiasZ)
                 .apply()
             Toast.makeText(this, "Gyroscope calibrated", Toast.LENGTH_SHORT).show()
         } else {
@@ -123,12 +150,14 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             stickCurve = prefs.getFloat("curve", 1.0f).let { if (it.isFinite()) it.coerceIn(0.6f, 2.0f) else 1.0f }
             floatingStick = prefs.getBoolean("floating_stick", false)
             gyroTarget = this@MainActivity.gyroTarget
-            gyroHapticsEnabled = touchHapticsEnabled
+            gyroHapticsEnabled = steeringHaptics
             maxHapticsEnabled = this@MainActivity.maxHapticsEnabled
+            analogTriggers = prefs.getBoolean("analog_triggers", false)
         }
         client = ControllerClient(pairingStore, pad, this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        gravitySensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
         rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
             ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
@@ -266,12 +295,26 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         rumbleStrength = prefs.getFloat("rumble_strength", 1.0f)
             .let { if (it.isFinite()) it.coerceIn(0f, 1f) else 1.0f }
         touchHapticsEnabled = prefs.getBoolean("touch_haptics", true)
-        maxHapticsEnabled = prefs.getBoolean("max_haptics", true)
+        analogDragHaptics = prefs.getBoolean("analog_drag_haptics", false)
+        maxHapticsEnabled = prefs.getBoolean("max_haptics", false)
         touchHapticStrength = prefs.getFloat("touch_haptic_strength", 1.0f)
             .let { if (it.isFinite()) it.coerceIn(0.25f, 1.0f) else 1.0f }
         gyroSensitivity = prefs.getFloat("gyro_sens", 1.6f).let { if (it.isFinite()) it.coerceIn(0.5f, 3.5f) else 1.6f }
+        steeringSensitivity = prefs.getFloat("steering_sens", gyroSensitivity).let { if (it.isFinite()) it.coerceIn(0.5f, 3.5f) else 1.6f }
+        gyroNoise = prefs.getFloat("gyro_noise", 0.025f).let { if (it.isFinite()) it.coerceIn(0f, 0.1f) else 0.025f }
+        gyroResponse = prefs.getFloat("gyro_response", 1.25f).let { if (it.isFinite()) it.coerceIn(0.75f, 2f) else 1.25f }
+        gyroSmoothing = prefs.getFloat("gyro_smoothing", 24f).let { if (it.isFinite()) it.coerceIn(0f, 80f) else 24f }
+        gyroFloor = prefs.getFloat("gyro_floor", 0.12f).let { if (it.isFinite()) it.coerceIn(0f, 0.35f) else 0.12f }
+        invertYaw = prefs.getBoolean("invert_yaw", false)
+        invertPitch = prefs.getBoolean("invert_pitch", false)
+        gyroWhileTrigger = prefs.getBoolean("gyro_while_trigger", false)
+        gravityAlignedAim = prefs.getBoolean("gravity_aligned_aim", true)
+        steeringHaptics = prefs.getBoolean("steering_haptics", false)
+        rumbleBoost = prefs.getBoolean("rumble_boost", false)
+        rumbleMix = prefs.getFloat("rumble_mix", 0.5f).let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0.5f }
         gyroBiasX = prefs.getFloat("gyro_bias_x", 0f).let { if (it.isFinite()) it else 0f }
         gyroBiasY = prefs.getFloat("gyro_bias_y", 0f).let { if (it.isFinite()) it else 0f }
+        gyroBiasZ = prefs.getFloat("gyro_bias_z", 0f).let { if (it.isFinite()) it else 0f }
         gyroTarget = GyroTarget.entries.getOrElse(prefs.getInt("gyro_target", 0)) { GyroTarget.OFF }
     }
 
@@ -376,7 +419,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         target.animate().cancel()
                         target.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
-                        if (event.actionMasked == MotionEvent.ACTION_UP && target.isEnabled && touchHapticsEnabled) {
+                        if (event.actionMasked == MotionEvent.ACTION_UP && target.isEnabled && touchHapticsEnabled && lastRumbleAmp == 0 && !gyroCalibrationActive) {
                             if (maxHapticsEnabled) {
                                 triggerTouchTick(isDrag = true)
                             } else {
@@ -707,18 +750,21 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         addSettingsSwitch(
             content,
             "Touch haptics",
-            "Vibrate when pressing or sliding across buttons, sticks, and triggers.",
+            "Vibrate when pressing controls.",
             touchHapticsEnabled,
         ) { enabled ->
             touchHapticsEnabled = enabled
-            pad.gyroHapticsEnabled = enabled
             prefs.edit().putBoolean("touch_haptics", enabled).apply()
             if (enabled) triggerTouchTick(isDrag = false)
         }
+        addSettingsSwitch(content, "Analog drag feedback", "Add vibration ticks while moving sticks and triggers.", analogDragHaptics) { enabled ->
+            analogDragHaptics = enabled
+            prefs.edit().putBoolean("analog_drag_haptics", enabled).apply()
+        }
         addSettingsSwitch(
             content,
-            "Maximum haptic boost",
-            "Drive weak motors at full power and bypass touch damping for easy button finding.",
+            "Stronger touch feedback",
+            "Use stronger and longer touch pulses. Game rumble has its own tuning.",
             maxHapticsEnabled,
         ) { enabled ->
             maxHapticsEnabled = enabled
@@ -735,6 +781,13 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             pad.floatingStick = enabled
             prefs.edit().putBoolean("floating_stick", enabled).apply()
         }
+
+        addSettingsSwitch(content, "Boost game rumble", "Lift weak vibration effects while preserving their relative strength.", rumbleBoost) { enabled ->
+            rumbleBoost = enabled
+            prefs.edit().putBoolean("rumble_boost", enabled).apply()
+        }
+        addSliderSetting(content, "Rumble motor blend", rumbleMix, 0f, 1f, 0.05f,
+            { value -> "${(value * 100).toInt()}% high motor" }, "rumble_mix") { rumbleMix = it }
 
         addSettingsSection(content, "MOTION")
         var gyroCenterButton: MaterialButton? = null
@@ -784,9 +837,9 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             setPadding(dp(2), dp(2), dp(2), dp(4))
         })
 
-        addSliderSetting(
+        val aimSensitivitySlider = addSliderSetting(
             content,
-            "Gyro sensitivity",
+            "Aim sensitivity",
             gyroSensitivity,
             0.5f,
             3.5f,
@@ -794,6 +847,63 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             { value -> "${formatSetting(value)}×" },
             "gyro_sens",
         ) { value -> gyroSensitivity = value }
+
+        val aimNoiseSlider = addSliderSetting(content, "Aim noise rejection", gyroNoise, 0f, 0.1f, 0.005f,
+            { value -> String.format(java.util.Locale.ROOT, "%.3f rad/s", value) }, "gyro_noise") { gyroNoise = it }
+        val aimCurveSlider = addSliderSetting(content, "Aim response curve", gyroResponse, 0.75f, 2f, 0.05f,
+            { value -> String.format(java.util.Locale.ROOT, "%.2f", value) }, "gyro_response") { gyroResponse = it }
+        val aimSmoothingSlider = addSliderSetting(content, "Aim smoothing", gyroSmoothing, 0f, 80f, 4f,
+            { value -> "${value.toInt()} ms" }, "gyro_smoothing") { gyroSmoothing = it }
+        val aimCompensationSlider = addSliderSetting(content, "Game stick deadzone compensation", gyroFloor, 0f, 0.35f, 0.01f,
+            { value -> "${(value * 100).toInt()}%" }, "gyro_floor") { gyroFloor = it }
+        content.addView(MaterialButton(this).apply {
+            text = "Choose aim preset"
+            isAllCaps = false
+            setOnClickListener {
+                val presets = arrayOf(
+                    floatArrayOf(1.1f, 0.035f, 1.5f, 40f, 0.10f),
+                    floatArrayOf(1.6f, 0.025f, 1.25f, 24f, 0.12f),
+                    floatArrayOf(2.3f, 0.020f, 1.0f, 12f, 0.14f),
+                )
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("Aim preset")
+                    .setItems(arrayOf("Precision", "Balanced", "Fast")) { _, which ->
+                        val preset = presets[which]
+                        aimSensitivitySlider.value = preset[0]
+                        aimNoiseSlider.value = preset[1]
+                        aimCurveSlider.value = preset[2]
+                        aimSmoothingSlider.value = preset[3]
+                        aimCompensationSlider.value = preset[4]
+                        motionFilter.reset()
+                        pad.setGyroOffset(0f, 0f)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .showWithTouchHaptics()
+            }
+        }, matchWidth())
+        addSettingsSwitch(content, "Aim only while holding LT", "Use the left trigger as a gyro clutch.", gyroWhileTrigger) { enabled ->
+            gyroWhileTrigger = enabled
+            prefs.edit().putBoolean("gyro_while_trigger", enabled).apply()
+        }
+        addSettingsSwitch(content, "Gravity-aligned yaw", "Keep horizontal aim consistent when the phone is tilted, using the gravity sensor when available.", gravityAlignedAim) { enabled ->
+            gravityAlignedAim = enabled
+            prefs.edit().putBoolean("gravity_aligned_aim", enabled).apply()
+        }
+        addSettingsSwitch(content, "Invert horizontal aim", "Reverse gyro yaw.", invertYaw) { enabled ->
+            invertYaw = enabled
+            prefs.edit().putBoolean("invert_yaw", enabled).apply()
+        }
+        addSettingsSwitch(content, "Invert vertical aim", "Reverse gyro pitch.", invertPitch) { enabled ->
+            invertPitch = enabled
+            prefs.edit().putBoolean("invert_pitch", enabled).apply()
+        }
+        addSliderSetting(content, "Tilt steering sensitivity", steeringSensitivity, 0.5f, 3.5f, 0.1f,
+            { value -> "${formatSetting(value)}x" }, "steering_sens") { steeringSensitivity = it }
+        addSettingsSwitch(content, "Steering haptics", "Feel tilt steering bands. Gyro aim stays quiet.", steeringHaptics) { enabled ->
+            steeringHaptics = enabled
+            pad.gyroHapticsEnabled = enabled
+            prefs.edit().putBoolean("steering_haptics", enabled).apply()
+        }
 
         val gyroCenterAction = MaterialButton(this).apply {
             text = when (gyroTarget) {
@@ -808,8 +918,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                     GyroTarget.RIGHT_STICK -> beginGyroCalibration()
                     GyroTarget.LEFT_STICK -> {
                         steeringCenter = null
-                        filteredGyroX = 0f
-                        filteredGyroY = 0f
+                        motionFilter.reset()
                         pad.setGyroOffset(0f, 0f)
                         Toast.makeText(this@MainActivity, "Hold the phone in a neutral position.", Toast.LENGTH_SHORT).show()
                     }
@@ -820,6 +929,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         content.addView(gyroCenterAction, matchWidth())
 
         addSettingsSection(content, "CONTROLS")
+        addSettingsSwitch(content, "Precision triggers", "Use the full trigger travel for throttle and braking instead of the quick trigger response.", pad.analogTriggers) { enabled ->
+            pad.analogTriggers = enabled
+            prefs.edit().putBoolean("analog_triggers", enabled).apply()
+        }
         addSliderSetting(
             content,
             "Stick deadzone",
@@ -862,7 +975,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             0.05f,
             { value -> "${(value * 100).toInt()}%" },
             "rumble_strength",
-        ) { value -> rumbleStrength = value }
+        ) { value -> rumbleStrength = value; if (value == 0f) stopRumble() }
 
         val centerButton = MaterialButton(this).apply {
             text = "Reset controller layout"
@@ -1108,15 +1221,15 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             valueFrom = min
             valueTo = max
             stepSize = step
-            this.value = value.coerceIn(min, max)
+            this.value = (min + kotlin.math.round((value.coerceIn(min, max) - min) / step) * step).coerceIn(min, max)
             var lastHapticAt = 0L
             addOnChangeListener { _, next, fromUser ->
+                onChange(next)
+                label.text = "$title · ${format(next)}"
+                getPreferences(Context.MODE_PRIVATE).edit().putFloat(preferenceKey, next).apply()
                 if (fromUser) {
-                    onChange(next)
-                    label.text = "$title · ${format(next)}"
-                    getPreferences(Context.MODE_PRIVATE).edit().putFloat(preferenceKey, next).apply()
                     val now = SystemClock.elapsedRealtime()
-                    if (touchHapticsEnabled && now - lastHapticAt >= 72L) {
+                    if (touchHapticsEnabled && lastRumbleAmp == 0 && !gyroCalibrationActive && now - lastHapticAt >= 72L) {
                         if (maxHapticsEnabled) {
                             triggerTouchTick(isDrag = true)
                         } else {
@@ -1147,7 +1260,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         gyroCalibrationSamples = 0
         gyroCalibrationSumX = 0.0
         gyroCalibrationSumY = 0.0
+        gyroCalibrationSumZ = 0.0
+        gyroCalibrationMoving = false
         gyroCalibrationActive = true
+        stopRumble()
         updateGyroRegistration()
         Toast.makeText(this, "Keep the phone still while gyro aim calibrates.", Toast.LENGTH_LONG).show()
         uiHandler.postDelayed(finishGyroCalibration, 900L)
@@ -1225,13 +1341,13 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     override fun onPadInputChanged(buttonPressed: Boolean, isDragTick: Boolean) {
         client.notifyInputChanged()
-        if (buttonPressed && touchHapticsEnabled) {
+        if (buttonPressed && touchHapticsEnabled && (!isDragTick || analogDragHaptics)) {
             triggerTouchTick(isDragTick)
         }
     }
 
     override fun onGyroHapticTick() {
-        if (touchHapticsEnabled) {
+        if (steeringHaptics) {
             triggerTouchTick(isDrag = true)
         }
     }
@@ -1249,7 +1365,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     }
 
     override fun onRumble(low: Int, high: Int) {
-        uiHandler.post { applyGameRumble(low, high) }
+        uiHandler.post { if (connected && inForeground) applyGameRumble(low, high) }
     }
 
     override fun onDisconnected(reason: String?) = runOnUiThread {
@@ -1276,31 +1392,50 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         }
         sm.unregisterListener(this)
         steeringCenter = null
-        filteredGyroX = 0f
-        filteredGyroY = 0f
-        lastGyroTimestamp = 0L
+        motionFilter.reset()
+        lastDisplayRotation = -1
+        gravityX = 0f
+        gravityY = 0f
+        gravityZ = 0f
+        pad.setGyroOffset(0f, 0f)
         val sensor = when (gyroTarget) {
             GyroTarget.OFF -> null
             GyroTarget.LEFT_STICK -> rotationSensor
             GyroTarget.RIGHT_STICK -> gyroSensor
         }
-        if ((connected || gyroCalibrationActive) && sensor != null) {
-            sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+        if (inForeground && (connected || gyroCalibrationActive) && sensor != null) {
+            sm.registerListener(this, sensor, 10_000, 0)
+            if (gyroTarget == GyroTarget.RIGHT_STICK) {
+                gravitySensor?.let { sm.registerListener(this, it, 20_000, 0) }
+            }
         } else {
             pad.setGyroOffset(0f, 0f)
         }
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (gyroTarget == GyroTarget.OFF) return
+        if (gyroTarget == GyroTarget.OFF || !inForeground) return
+        if (event.sensor.type == Sensor.TYPE_GRAVITY) {
+            gravityX = event.values[0]
+            gravityY = event.values[1]
+            gravityZ = event.values[2]
+            return
+        }
         @Suppress("DEPRECATION")
         val rot = if (Build.VERSION.SDK_INT >= 30) display?.rotation else windowManager.defaultDisplay?.rotation
         val displayRotation = rot ?: android.view.Surface.ROTATION_0
+        if (displayRotation != lastDisplayRotation) {
+            lastDisplayRotation = displayRotation
+            steeringCenter = null
+            motionFilter.reset()
+        }
+        if (!gyroCalibrationActive && (!connected || !pad.hasWindowFocus() || pad.editLayoutMode)) {
+            motionFilter.reset()
+            pad.setGyroOffset(0f, 0f)
+            return
+        }
         if (gyroTarget == GyroTarget.LEFT_STICK && event.sensor.type == rotationSensor?.type) {
             if (!connected) return
-            val rotationMatrix = FloatArray(9)
-            val screenMatrix = FloatArray(9)
-            val orientation = FloatArray(3)
             SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
             when (displayRotation) {
                 android.view.Surface.ROTATION_90 ->
@@ -1321,40 +1456,47 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             }
             val delta = atan2(sin(roll - center), cos(roll - center))
             val deadzoneRadians = Math.toRadians(1.5).toFloat()
-            val rangeRadians = Math.toRadians((35f / gyroSensitivity.coerceAtLeast(0.5f)).toDouble()).toFloat()
+            val rangeRadians = Math.toRadians((35f / steeringSensitivity.coerceAtLeast(0.5f)).toDouble()).toFloat()
             val magnitude = abs(delta)
             val steer = if (magnitude <= deadzoneRadians) 0f else {
                 val normalized = ((magnitude - deadzoneRadians) / (rangeRadians - deadzoneRadians))
                     .coerceIn(0f, 1f)
                 delta.signValue() * normalized.pow(1.2f)
             }
-            val smoothed = smoothGyro(steer, 0f, event.timestamp)
-            pad.setGyroOffset(smoothed.first, 0f)
+            val smoothed = motionFilter.update(StickVector(steer, 0f), event.timestamp, 24f)
+            pad.setGyroOffset(smoothed.x, 0f)
         } else if (gyroTarget == GyroTarget.RIGHT_STICK && event.sensor.type == Sensor.TYPE_GYROSCOPE) {
             if (gyroCalibrationActive) {
+                if (hypot(hypot(event.values[0], event.values[1]), event.values[2]) > 0.10f) gyroCalibrationMoving = true
                 gyroCalibrationSumX += event.values[0]
                 gyroCalibrationSumY += event.values[1]
+                gyroCalibrationSumZ += event.values[2]
                 gyroCalibrationSamples++
                 return
             }
             if (!connected) return
-            val gain = gyroSensitivity * 0.28f
-            fun deadzoneGyro(v: Float): Float {
-                val dz = 0.015f
-                if (abs(v) < dz) return 0f
-                val trimmed = v - dz * v.signValue()
-                // Blend linear + quadratic response for fine micro-aiming without losing flick speed.
-                return trimmed.signValue() * (0.65f * abs(trimmed) + 0.35f * trimmed * trimmed)
+            if (gyroWhileTrigger && pad.snapshot().leftTrigger == 0) {
+                motionFilter.reset()
+                pad.setGyroOffset(0f, 0f)
+                return
             }
             val (screenX, screenY) = remapToScreenAxes(
                 event.values[0] - gyroBiasX,
                 event.values[1] - gyroBiasY,
                 displayRotation,
             )
-            val yaw = (-deadzoneGyro(screenX) * gain).coerceIn(-1f, 1f)
-            val pitch = (deadzoneGyro(screenY) * gain).coerceIn(-1f, 1f)
-            val smoothed = smoothGyro(yaw, pitch, event.timestamp)
-            pad.setGyroOffset(smoothed.first, smoothed.second)
+            // Gyro angular velocity about screen Y is yaw; about screen X is pitch.
+            val (_, upY) = remapToScreenAxes(gravityX, gravityY, displayRotation)
+            val upLength = hypot(upY, gravityZ)
+            val yawRate = if (gravityAlignedAim && upLength > 2f) {
+                (screenY * upY + (event.values[2] - gyroBiasZ) * gravityZ) / upLength
+            } else screenY
+            val yaw = -yawRate * (if (invertYaw) -1f else 1f)
+            val pitch = screenX * (if (invertPitch) -1f else 1f)
+            val target = InputTuning.aim(yaw, pitch, gyroSensitivity, gyroNoise, gyroResponse)
+            val smooth = motionFilter.update(target, event.timestamp, gyroSmoothing)
+            val output = InputTuning.radial(smooth.x, smooth.y, 0.002f, 1f, gyroFloor)
+            pad.setGyroOffset(output.x, output.y)
         }
     }
 
@@ -1363,16 +1505,6 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         android.view.Surface.ROTATION_180 -> -x to -y
         android.view.Surface.ROTATION_270 -> -y to x
         else -> x to y
-    }
-
-    private fun smoothGyro(x: Float, y: Float, timestamp: Long): Pair<Float, Float> {
-        val elapsed = if (lastGyroTimestamp == 0L) 16_000_000L else
-            (timestamp - lastGyroTimestamp).coerceIn(1_000_000L, 100_000_000L)
-        lastGyroTimestamp = timestamp
-        val alpha = elapsed.toFloat() / (32_000_000L + elapsed).toFloat()
-        filteredGyroX += (x - filteredGyroX) * alpha
-        filteredGyroY += (y - filteredGyroY) * alpha
-        return filteredGyroX to filteredGyroY
     }
 
     private fun Float.signValue(): Float = when {
@@ -1384,53 +1516,41 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun applyGameRumble(low: Int, high: Int) {
-        if (!rumbleEnabled) return
-        uiHandler.removeCallbacks(rumbleAutoStop)
-        val peak = maxOf(low, high).toDouble() / 65535.0
-        val rms = sqrt((low.toDouble() * low + high.toDouble() * high) / 2.0) / 65535.0
-        val rawStrength = (peak * 0.65 + rms * 0.35).coerceIn(0.0, 1.0)
-        if (rawStrength < 0.02) {
-            stopRumble()
-            return
-        }
-        // Boost curve so medium/light game rumble drives even weak phone motors strongly
-        val boosted = if (maxHapticsEnabled) {
-            Math.pow(rawStrength, 0.38)
-        } else {
-            Math.pow(rawStrength, 0.45)
-        }
-        val strength = (boosted * rumbleStrength).coerceIn(0.0, 1.0)
-        val amplitude = if (strength <= 0.0) {
-            0
-        } else if (maxHapticsEnabled) {
-            (180.0 + strength * 75.0).toInt().coerceIn(180, 255)
-        } else {
-            (strength * 255.0).toInt().coerceIn(0, 255)
-        }
+        if (!rumbleEnabled || gyroCalibrationActive) return
+        val amplitude = InputTuning.rumbleAmplitude(low, high, rumbleStrength, rumbleMix, rumbleBoost)
         if (amplitude == 0) {
-            stopRumble()
+            if (lastRumbleAmp != 0) stopRumble()
             return
         }
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastRumbleAt < 65L && abs(amplitude - lastRumbleAmp) < 40) {
-            uiHandler.postDelayed(rumbleAutoStop, 450L)
-            return
+        // The host refreshes held motor state. Stop if the link stops refreshing it.
+        uiHandler.removeCallbacks(rumbleAutoStop)
+        uiHandler.postDelayed(rumbleAutoStop, 1500L)
+        targetRumbleAmp = amplitude
+        uiHandler.removeCallbacks(updateRumbleMotor)
+        if (lastRumbleAmp == amplitude) return
+        val elapsed = SystemClock.elapsedRealtime() - lastRumbleUpdateAt
+        if (lastRumbleAmp != 0 && elapsed < 32L && abs(lastRumbleAmp - amplitude) < 40) {
+            uiHandler.postDelayed(updateRumbleMotor, 32L - elapsed)
+        } else {
+            updateGameMotor(amplitude)
         }
-        lastRumbleAt = now
-        lastRumbleAmp = amplitude
+    }
+
+    private fun updateGameMotor(amplitude: Int) {
+        if (amplitude == 0 || amplitude == lastRumbleAmp) return
         val motor = vibrator()
-        val duration = if (maxHapticsEnabled) {
-            (120L + (200L * strength).toLong()).coerceIn(120L, 320L)
-        } else {
-            (250L * strength).toLong().coerceIn(20L, 250L)
-        }
+        if (!motor.hasVibrator()) return
         val effect = if (motor.hasAmplitudeControl()) {
-            VibrationEffect.createOneShot(duration, amplitude)
+            VibrationEffect.createWaveform(longArrayOf(0L, 100L), intArrayOf(0, amplitude), 1)
         } else {
-            VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE)
+            // Hardware without amplitude control approximates intensity with duty cycle.
+            val on = (100L * amplitude / 255).coerceIn(12L, 100L)
+            if (on == 100L) VibrationEffect.createWaveform(longArrayOf(0L, 100L), 1)
+            else VibrationEffect.createWaveform(longArrayOf(0L, on, 100L - on), 1)
         }
-        vibrateEffect(effect)
-        uiHandler.postDelayed(rumbleAutoStop, duration + 200L)
+        lastRumbleAmp = amplitude
+        lastRumbleUpdateAt = SystemClock.elapsedRealtime()
+        vibrateEffect(effect, game = true)
     }
 
     private fun testRumble() {
@@ -1439,29 +1559,18 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             Toast.makeText(this, "This phone does not support vibration.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (rumbleStrength <= 0f) {
+        if (lastRumbleAmp != 0) return
+        val amplitude = InputTuning.rumbleAmplitude(45000, 36000, rumbleStrength, rumbleMix, rumbleBoost)
+        if (amplitude == 0) {
             Toast.makeText(this, "Increase rumble strength to test vibration.", Toast.LENGTH_SHORT).show()
             return
         }
-        val amplitude = if (maxHapticsEnabled) {
-            (195f + 60f * rumbleStrength).toInt().coerceIn(195, 255)
-        } else {
-            (rumbleStrength * 255).toInt().coerceIn(1, 255)
-        }
-        val duration = if (maxHapticsEnabled) {
-            (160L + (160L * rumbleStrength).toLong()).coerceIn(160L, 320L)
-        } else {
-            (300L * rumbleStrength).toLong().coerceIn(20L, 300L)
-        }
-        val effect = if (motor.hasAmplitudeControl()) {
-            VibrationEffect.createOneShot(duration, amplitude)
-        } else {
-            VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE)
-        }
-        vibrateEffect(effect)
+        val effect = VibrationEffect.createOneShot(280L, if (motor.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE)
+        vibrateEffect(effect, game = true)
     }
 
     private fun triggerTouchTick(isDrag: Boolean = false) {
+        if (lastRumbleAmp != 0 || gyroCalibrationActive) return
         val motor = vibrator()
         if (!motor.hasVibrator()) return
         val scale = touchHapticStrength.coerceIn(0.25f, 1.0f)
@@ -1473,39 +1582,26 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             else (20f * scale).toLong().coerceIn(10L, 22L)
         }
         val amp = if (motor.hasAmplitudeControl()) {
-            if (maxHapticsEnabled) {
-                if (isDrag) (200f + 55f * scale).toInt().coerceIn(190, 255)
-                else (230f + 25f * scale).toInt().coerceIn(220, 255)
-            } else {
-                if (isDrag) (120f + 50f * scale).toInt().coerceIn(110, 170)
-                else (160f + 65f * scale).toInt().coerceIn(140, 225)
-            }
+            val peak = if (maxHapticsEnabled) (if (isDrag) 180 else 255) else (if (isDrag) 65 else 130)
+            (peak * scale).toInt().coerceIn(1, 255)
         } else {
             VibrationEffect.DEFAULT_AMPLITUDE
         }
         vibrateEffect(VibrationEffect.createOneShot(duration, amp))
     }
 
-    private fun vibrateEffect(effect: VibrationEffect) {
+    private fun vibrateEffect(effect: VibrationEffect, game: Boolean = false) {
         val motor = vibrator()
         if (!motor.hasVibrator()) return
         if (Build.VERSION.SDK_INT >= 33) {
-            val usage = if (maxHapticsEnabled) {
-                VibrationAttributes.USAGE_ALARM
-            } else {
-                VibrationAttributes.USAGE_TOUCH
-            }
+            val usage = if (game) VibrationAttributes.USAGE_MEDIA else VibrationAttributes.USAGE_TOUCH
             val attrs = VibrationAttributes.Builder()
                 .setUsage(usage)
                 .build()
             motor.vibrate(effect, attrs)
         } else {
             @Suppress("DEPRECATION")
-            val audioUsage = if (maxHapticsEnabled) {
-                AudioAttributes.USAGE_ALARM
-            } else {
-                AudioAttributes.USAGE_GAME
-            }
+            val audioUsage = if (game) AudioAttributes.USAGE_GAME else AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
             @Suppress("DEPRECATION")
             val audioAttrs = AudioAttributes.Builder()
                 .setUsage(audioUsage)
@@ -1518,9 +1614,11 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     private fun stopRumble() {
         uiHandler.removeCallbacks(rumbleAutoStop)
+        uiHandler.removeCallbacks(updateRumbleMotor)
         vibrator().cancel()
         lastRumbleAmp = 0
-        lastRumbleAt = 0L
+        targetRumbleAmp = 0
+        lastRumbleUpdateAt = 0L
     }
 
     private fun vibrator(): Vibrator = if (Build.VERSION.SDK_INT >= 31) {
@@ -1532,17 +1630,21 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     override fun onResume() {
         super.onResume()
+        inForeground = true
         applyFullscreen()
         updateGyroRegistration()
     }
 
     override fun onStop() {
+        inForeground = false
+        motionFilter.reset()
+        pad.setGyroOffset(0f, 0f)
+        stopRumble()
         uiHandler.removeCallbacks(finishGyroCalibration)
         gyroCalibrationActive = false
         sensorManager?.unregisterListener(this)
         if (!scanningQr) {
             client.disconnect()
-            stopRumble()
         }
         super.onStop()
     }

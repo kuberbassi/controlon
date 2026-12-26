@@ -22,6 +22,29 @@ is built at `src-tauri/target/release/bundle/nsis/`.
 - Repeat in one Steam game and one retro emulator.
 - Check tray startup, idle CPU use, latency, installation, update, and uninstall.
 
+## Motion and vibration tuning
+
+- Select Gyro aim and load the Balanced preset. Calibrate with the phone
+  resting on a stable surface. Check that the right stick returns to neutral
+  at rest, including when the phone is held at different angles.
+- Make slow aiming movements, then fast turns. Try Precision for smaller
+  movements or Fast for quicker turns. Adjust game stick deadzone compensation
+  until the game responds to small movements without jumping. Enable LT-held
+  gyro aim if repositioning the phone causes unwanted camera movement.
+- Select tilt steering, recenter in a comfortable position, and verify that
+  small tilts are neutral and larger tilts reach full left/right travel.
+- Enable precision triggers and verify that the complete analog range is
+  usable. Slide off a face button and check that it releases.
+- Compare light, strong, short, and sustained game vibration. The motor-blend
+  and boost settings should affect game rumble independently of touch feedback.
+  A held motor effect should continue until the game releases it. Disconnect
+  during an effect and verify that the phone stops vibrating.
+
+Use the updated Windows host and Android client together for sustained rumble.
+The host refreshes active motor states and the phone stops an effect when it
+has received no refresh for 1.5 seconds. Older hosts may send only a single
+motor update for a sustained effect.
+
 For latency, record the phone model, PC, Wi-Fi access point and measurement
 method. Do not infer end-to-end latency from the input send cadence or a core
 test; publish a figure only with repeatable measurements and their conditions.

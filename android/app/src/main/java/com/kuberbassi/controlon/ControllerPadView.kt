@@ -19,7 +19,6 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.sin
 
 data class PadState(
@@ -71,7 +70,8 @@ class ControllerPadView(context: Context) : View(context) {
     var stickCurve: Float = 1.0f
     var floatingStick: Boolean = false
     var gyroTarget: GyroTarget = GyroTarget.OFF
-    var gyroHapticsEnabled: Boolean = true
+    var analogTriggers: Boolean = false
+    var gyroHapticsEnabled: Boolean = false
     var maxHapticsEnabled: Boolean = true
 
     // Layout edit mode
@@ -216,10 +216,12 @@ class ControllerPadView(context: Context) : View(context) {
         if (isConnected) post(auroraFrame)
     }
 
+    @Synchronized
     fun setGyroOffset(x: Float, y: Float) {
         val nextX = x.coerceIn(-1f, 1f)
         val nextY = y.coerceIn(-1f, 1f)
-        if (isConnected && gyroTarget != GyroTarget.OFF && gyroHapticsEnabled) {
+        if (axis(nextX) == axis(gyroX) && axis(nextY) == axis(gyroY)) return
+        if (isConnected && gyroTarget == GyroTarget.LEFT_STICK && gyroHapticsEnabled) {
             val xZone = gyroHapticZone(nextX)
             val yZone = gyroHapticZone(nextY)
             val enteredBand = (xZone != lastGyroHapticXZone && xZone != 0) ||
@@ -310,10 +312,18 @@ class ControllerPadView(context: Context) : View(context) {
     fun snapshot(): PadState {
         var buttons = 0
         for (c in active.values) buttons = buttons or c.bit
-        val lx = (leftX + if (gyroTarget == GyroTarget.LEFT_STICK) gyroX else 0f).coerceIn(-1f, 1f)
-        val ly = (leftY + if (gyroTarget == GyroTarget.LEFT_STICK) gyroY else 0f).coerceIn(-1f, 1f)
-        val rx = (rightX + if (gyroTarget == GyroTarget.RIGHT_STICK) gyroX else 0f).coerceIn(-1f, 1f)
-        val ry = (rightY + if (gyroTarget == GyroTarget.RIGHT_STICK) gyroY else 0f).coerceIn(-1f, 1f)
+        val leftCombined = InputTuning.radial(
+            leftX + if (gyroTarget == GyroTarget.LEFT_STICK) gyroX else 0f,
+            leftY + if (gyroTarget == GyroTarget.LEFT_STICK) gyroY else 0f, 0f, 1f,
+        )
+        val lx = leftCombined.x
+        val ly = leftCombined.y
+        val rightCombined = InputTuning.radial(
+            rightX + if (gyroTarget == GyroTarget.RIGHT_STICK) gyroX else 0f,
+            rightY + if (gyroTarget == GyroTarget.RIGHT_STICK) gyroY else 0f, 0f, 1f,
+        )
+        val rx = rightCombined.x
+        val ry = rightCombined.y
         return PadState(
             buttons = buttons,
             leftX = axis(lx), leftY = axis(ly),
@@ -324,7 +334,8 @@ class ControllerPadView(context: Context) : View(context) {
 
     private fun axis(value: Float): Short {
         if (abs(value) < 0.0005f) return 0
-        return (value.coerceIn(-1f, 1f) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+        val scale = if (value < 0f) 32768f else 32767f
+        return kotlin.math.round(value.coerceIn(-1f, 1f) * scale).toInt().toShort()
     }
 
     private fun geometry(): PadGeometry {
@@ -407,10 +418,18 @@ class ControllerPadView(context: Context) : View(context) {
         drawDiscDpad(canvas, g.dpadX, g.dpadY, g.dpadRadius)
 
         // Analog sticks
-        val lxDisp = (leftX + if (gyroTarget == GyroTarget.LEFT_STICK) gyroX else 0f).coerceIn(-1f, 1f)
-        val lyDisp = (leftY + if (gyroTarget == GyroTarget.LEFT_STICK) gyroY else 0f).coerceIn(-1f, 1f)
-        val rxDisp = (rightX + if (gyroTarget == GyroTarget.RIGHT_STICK) gyroX else 0f).coerceIn(-1f, 1f)
-        val ryDisp = (rightY + if (gyroTarget == GyroTarget.RIGHT_STICK) gyroY else 0f).coerceIn(-1f, 1f)
+        val leftCombinedDisplay = InputTuning.radial(
+            leftX + if (gyroTarget == GyroTarget.LEFT_STICK) gyroX else 0f,
+            leftY + if (gyroTarget == GyroTarget.LEFT_STICK) gyroY else 0f, 0f, 1f,
+        )
+        val lxDisp = leftCombinedDisplay.x
+        val lyDisp = leftCombinedDisplay.y
+        val rightCombinedDisplay = InputTuning.radial(
+            rightX + if (gyroTarget == GyroTarget.RIGHT_STICK) gyroX else 0f,
+            rightY + if (gyroTarget == GyroTarget.RIGHT_STICK) gyroY else 0f, 0f, 1f,
+        )
+        val rxDisp = rightCombinedDisplay.x
+        val ryDisp = rightCombinedDisplay.y
         drawStick(canvas, g.leftStickX, g.leftStickY, g.leftStickRadius, lxDisp, lyDisp, isPressed(BIT_LS))
         drawStick(canvas, g.rightStickX, g.rightStickY, g.rightStickRadius, rxDisp, ryDisp, isPressed(BIT_RS))
 
@@ -856,9 +875,8 @@ class ControllerPadView(context: Context) : View(context) {
             return PointerControl(Kind.RIGHT_STICK, 0)
 
         val dpadDist = hypot(x - g.dpadX, y - g.dpadY)
-        if (dpadDist <= g.dpadRadius * 1.08f && dpadDist >= g.dpadRadius * 0.10f) {
-            val bits = discDpadBitsAt(x, y, g)
-            return PointerControl(Kind.DISC_DPAD, bits)
+        if (dpadDist <= g.dpadRadius * 1.08f) {
+            return PointerControl(Kind.DISC_DPAD)
         }
 
         val faceBits = faceBitsAt(x, y, g)
@@ -1080,7 +1098,7 @@ class ControllerPadView(context: Context) : View(context) {
             }
             Kind.ABXY -> {
                 val bits = faceBitsAt(x, y, g)
-                if (bits != 0) ctrl.bit = bits
+                ctrl.bit = bits
             }
             Kind.BUTTON -> Unit
         }
@@ -1090,18 +1108,9 @@ class ControllerPadView(context: Context) : View(context) {
         val cx = if (left) leftOriginX else rightOriginX
         val cy = if (left) leftOriginY else rightOriginY
         val radius = if (left) g.leftStickRadius else g.rightStickRadius
-        var dx = (x - cx) / radius
-        var dy = -(y - cy) / radius
-        val magnitude = hypot(dx, dy)
-        val dz = deadzone.coerceIn(0f, 0.25f)
-        if (magnitude <= dz || magnitude < 1e-5f) {
-            dx = 0f; dy = 0f
-        } else {
-            val bounded = min(magnitude, 1f)
-            val normalized = ((bounded - dz) / (1f - dz)).coerceIn(0f, 1f)
-            val curved = normalized.pow(stickCurve.coerceIn(0.6f, 2.0f))
-            dx = dx / magnitude * curved; dy = dy / magnitude * curved
-        }
+        val vector = InputTuning.radial((x - cx) / radius, -(y - cy) / radius, deadzone, stickCurve)
+        val dx = vector.x
+        val dy = vector.y
         if (left) {
             leftX = dx; leftY = dy
             val dist = hypot(dx - lastLeftStickTickX, dy - lastLeftStickTickY)
@@ -1137,7 +1146,7 @@ class ControllerPadView(context: Context) : View(context) {
 
     private fun triggerValue(y: Float, rect: RectF): Int {
         val norm = ((y - rect.top) / rect.height()).coerceIn(0f, 1f)
-        val value = if (norm >= 0.40f) 1f else (0.50f + norm / 0.40f * 0.50f)
+        val value = if (analogTriggers) norm else if (norm >= 0.40f) 1f else (0.50f + norm / 0.40f * 0.50f)
         return (value * 65535f).toInt().coerceIn(0, 65535)
     }
 

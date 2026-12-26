@@ -129,10 +129,10 @@ class ControllerClient(
 
             while (running.get() && !peer.isClosed) {
                 val now = android.os.SystemClock.elapsedRealtime()
+                inputDirty = false
                 val state = pad.snapshot()
-                val changed = inputDirty || state != lastSnapshot
+                val changed = state != lastSnapshot
                 if (changed) {
-                    inputDirty = false
                     lastSnapshot = state
                     sendBuf.clear()
                     sendBuf.put(0x02)
@@ -209,11 +209,9 @@ class ControllerClient(
                     if (running.get()) disconnect()
                     return
                 }
-                android.util.Log.d("ControlON", "readHost: got ${message.size}b type=0x${message.getOrElse(0) { 0 }.toInt().and(0xff).toString(16)}")
                 if (message.size == 5 && (message[0].toInt() and 0xff) == 0x82) {
                     val low = ((message[1].toInt() and 0xff) shl 8) or (message[2].toInt() and 0xff)
                     val high = ((message[3].toInt() and 0xff) shl 8) or (message[4].toInt() and 0xff)
-                    android.util.Log.d("ControlON", "readHost: RUMBLE low=$low high=$high")
                     listener.onRumble(low, high)
                 } else {
                     android.util.Log.w("ControlON", "readHost: unexpected message size=${message.size}")

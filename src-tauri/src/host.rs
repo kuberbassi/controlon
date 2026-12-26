@@ -77,6 +77,8 @@ struct LiveRoute {
     session: controlon_core::SessionId,
     slot: usize,
     writer: Sender<WriterMsg>,
+    rumble: Rumble,
+    last_rumble_sent: Instant,
 }
 
 enum WriterMsg {
@@ -837,12 +839,14 @@ fn dispatch_rumble_events(events: Receiver<BridgeEvent>, data: Arc<Mutex<HostDat
         .name("controlon-rumble-route".into())
         .spawn(move || {
             while let Ok(BridgeEvent::Rumble { slot, low, high }) = events.recv() {
-                let state = data.lock().unwrap();
-                if let Some(route) = state.live.values().find(|route| route.slot == slot) {
-                    let _ = route.writer.send(WriterMsg::Rumble(Rumble {
+                let mut state = data.lock().unwrap();
+                if let Some(route) = state.live.values_mut().find(|route| route.slot == slot) {
+                    route.rumble = Rumble {
                         low_frequency: low,
                         high_frequency: high,
-                    }));
+                    };
+                    route.last_rumble_sent = Instant::now();
+                    let _ = route.writer.send(WriterMsg::Rumble(route.rumble));
                 }
             }
         })
@@ -1158,6 +1162,8 @@ fn handle_connection(
                     session,
                     slot,
                     writer: writer_tx.clone(),
+                    rumble: Rumble::default(),
+                    last_rumble_sent: Instant::now(),
                 },
             );
         }
@@ -1282,6 +1288,26 @@ fn run_watchdog(
                             let _ = writer.send(WriterMsg::Shutdown);
                         }
                         bridge.disconnect_player(route.slot.index());
+                    }
+                }
+
+                // XInput can report a motor state once and hold it indefinitely.
+                // Refresh active effects so the mobile watchdog can distinguish that
+                // from a stalled link. A lost bridge must release the motors.
+                {
+                    let mut state = data.lock().unwrap();
+                    let mask = bridge.connected_mask.load(Ordering::Acquire);
+                    for route in state.live.values_mut() {
+                        if route.rumble == Rumble::default() {
+                            continue;
+                        }
+                        if mask & (1 << route.slot) == 0 {
+                            route.rumble = Rumble::default();
+                        } else if route.last_rumble_sent.elapsed() < Duration::from_millis(250) {
+                            continue;
+                        }
+                        route.last_rumble_sent = Instant::now();
+                        let _ = route.writer.send(WriterMsg::Rumble(route.rumble));
                     }
                 }
 
