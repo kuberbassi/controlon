@@ -73,7 +73,11 @@ fn enable_driver(host: State<'_, HostService>) -> Result<(), String> {
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    let trimmed = url.trim();
+    let is_http = trimmed.starts_with("https://") || trimmed.starts_with("http://");
+    let is_mailto = trimmed.starts_with("mailto:")
+        && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control());
+    if !(is_http || is_mailto) {
         return Err("Unsupported URL scheme.".into());
     }
     #[cfg(windows)]

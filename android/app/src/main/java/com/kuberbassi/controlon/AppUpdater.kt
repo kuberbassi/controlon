@@ -68,7 +68,8 @@ object AppUpdater {
     fun isAllowedDownloadUrl(url: String): Boolean {
         val trimmed = url.trim()
         return trimmed.startsWith(DOWNLOAD_PREFIX) ||
-            trimmed.startsWith("https://objects.githubusercontent.com/")
+            trimmed.startsWith("https://objects.githubusercontent.com/") ||
+            trimmed.startsWith("https://release-assets.githubusercontent.com/")
     }
 
     fun canRequestPackageInstalls(context: Context): Boolean {

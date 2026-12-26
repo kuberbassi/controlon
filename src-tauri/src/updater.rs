@@ -122,6 +122,7 @@ fn is_allowed_release_download_url(url: &str) -> bool {
     let trimmed = url.trim();
     trimmed.starts_with(ALLOWED_RELEASE_DOWNLOAD_PREFIX)
         || trimmed.starts_with("https://objects.githubusercontent.com/")
+        || trimmed.starts_with("https://release-assets.githubusercontent.com/")
 }
 
 fn idle_tray_label(cached: Option<&UpdateInfo>) -> String {

@@ -155,26 +155,29 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                         Toast.makeText(this, "Installing verified update…", Toast.LENGTH_SHORT).show()
                     }
                     is AppUpdater.InstallResult.PermissionRequired -> {
-                        if (showUpToDate) {
-                            showInstallPermissionDialog(result.info.latestVersion)
-                        }
+                        showUpdateDialog(
+                            title = "Update available · v${result.info.latestVersion}",
+                            message = "A new version of ControlON is ready. Allow \"Install unknown apps\" once for automatic in-app updates, or open the GitHub release page.",
+                            releaseUrl = result.info.releaseUrl,
+                            offerAllowPermission = true,
+                        )
                     }
                     is AppUpdater.InstallResult.NoApkAsset -> {
-                        if (showUpToDate) {
-                            Toast.makeText(
-                                this,
-                                "v${result.info.latestVersion} is available, but no APK was attached.",
-                                Toast.LENGTH_LONG,
-                            ).show()
-                        }
+                        showUpdateDialog(
+                            title = "Update available · v${result.info.latestVersion}",
+                            message = "v${result.info.latestVersion} is published on GitHub. Open the release page to view available downloads.",
+                            releaseUrl = result.info.releaseUrl,
+                            offerAllowPermission = false,
+                        )
                     }
                     is AppUpdater.InstallResult.Failed -> {
                         if (showUpToDate) {
-                            Toast.makeText(
-                                this,
-                                "Could not update: ${result.message}",
-                                Toast.LENGTH_LONG,
-                            ).show()
+                            showUpdateDialog(
+                                title = "Update failed",
+                                message = "${result.message}\n\nYou can also download the latest version from the GitHub release page.",
+                                releaseUrl = "https://github.com/${BuildConfig.GITHUB_REPOSITORY}/releases/latest",
+                                offerAllowPermission = false,
+                            )
                         }
                     }
                 }
@@ -182,16 +185,22 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         }, "controlon-update-check").apply { isDaemon = true }.start()
     }
 
-    private fun showInstallPermissionDialog(latestVersion: String) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val openSettings = {
+    private fun showUpdateDialog(
+        title: String,
+        message: String,
+        releaseUrl: String,
+        offerAllowPermission: Boolean,
+    ) {
+        val showDialog = {
             if (!isFinishing && !isDestroyed) {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Allow app updates · v$latestVersion")
-                    .setMessage("Enable \"Install unknown apps\" once so ControlON can install verified updates automatically.")
-                    .setPositiveButton("Allow") { _, _ ->
+                val builder = MaterialAlertDialogBuilder(this)
+                    .setTitle(title)
+                    .setMessage(message)
+                    .setNeutralButton("Later", null)
+                if (offerAllowPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    builder.setPositiveButton("Allow auto-update") { _, _ ->
                         runCatching {
-                            val intent = android.content.Intent(
+                            val intent = Intent(
                                 android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                 Uri.parse("package:$packageName"),
                             )
@@ -204,15 +213,22 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                             ).show()
                         }
                     }
-                    .setNegativeButton("Later", null)
-                    .showWithTouchHaptics()
+                    builder.setNegativeButton("Release page") { _, _ ->
+                        openLatestReleasePage(releaseUrl)
+                    }
+                } else {
+                    builder.setPositiveButton("Open release page") { _, _ ->
+                        openLatestReleasePage(releaseUrl)
+                    }
+                }
+                builder.showWithTouchHaptics()
             }
         }
         val pairingDialog = connectDialog
         if (pairingDialog?.isShowing == true) {
-            pairingDialog.setOnDismissListener { openSettings() }
+            pairingDialog.setOnDismissListener { showDialog() }
         } else {
-            openSettings()
+            showDialog()
         }
     }
 
@@ -367,18 +383,28 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun openGitHubRepo() {
+    private fun openExternalUrl(url: String, label: String) {
         runCatching {
-            startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/kuberbassi/controlon"))
-            )
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }.onFailure { error ->
             Toast.makeText(
                 this,
-                "Could not open GitHub: ${error.localizedMessage}",
+                "Could not open $label: ${error.localizedMessage}",
                 Toast.LENGTH_LONG,
             ).show()
         }
+    }
+
+    private fun openGitHubRepo() {
+        openExternalUrl("https://github.com/${BuildConfig.GITHUB_REPOSITORY}", "GitHub")
+    }
+
+    private fun openLatestReleasePage(releaseUrl: String? = null) {
+        val fallback = "https://github.com/${BuildConfig.GITHUB_REPOSITORY}/releases/latest"
+        val safeUrl = releaseUrl
+            ?.takeIf { it.startsWith("https://github.com/${BuildConfig.GITHUB_REPOSITORY}/releases/") }
+            ?: fallback
+        openExternalUrl(safeUrl, "releases page")
     }
 
     private fun showConnectedMenu() {
@@ -894,16 +920,60 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             setOnClickListener { checkForAppUpdate(showUpToDate = true) }
         }
         content.addView(updateButton, matchWidth())
+        val githubRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val releasesButton = MaterialButton(
+            this,
+            null,
+            com.google.android.material.R.attr.materialButtonOutlinedStyle,
+        ).apply {
+            text = "Releases"
+            isAllCaps = false
+            setOnClickListener { openLatestReleasePage() }
+        }
         val githubButton = MaterialButton(
             this,
             null,
             com.google.android.material.R.attr.materialButtonOutlinedStyle,
         ).apply {
-            text = "Open on GitHub"
+            text = "GitHub"
             isAllCaps = false
             setOnClickListener { openGitHubRepo() }
         }
-        content.addView(githubButton, matchWidth())
+        githubRow.addView(releasesButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+        githubRow.addView(githubButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+        content.addView(githubRow, matchWidth())
+        content.addView(TextView(this).apply {
+            text = "Built by Kuber Bassi"
+            textSize = 11f
+            setTextColor(getColor(R.color.controlon_secondary))
+            setPadding(0, dp(10), 0, dp(4))
+        })
+        val creditsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val websiteButton = TextView(this).apply {
+            text = "kuberbassi.com"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(getColor(R.color.controlon_secondary))
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setOnClickListener { openExternalUrl("https://kuberbassi.com", "website") }
+        }
+        val emailButton = TextView(this).apply {
+            text = "me@kuberbassi.com"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(getColor(R.color.controlon_secondary))
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setOnClickListener { openExternalUrl("mailto:me@kuberbassi.com", "email client") }
+        }
+        creditsRow.addView(websiteButton, LinearLayout.LayoutParams(0, -2, 1f))
+        creditsRow.addView(emailButton, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(creditsRow, matchWidth())
 
         val scroll = NestedScrollView(this).apply {
             isFillViewport = false
