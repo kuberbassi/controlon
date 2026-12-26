@@ -552,7 +552,7 @@ name = "controlon-desktop"
 version = "2.0.10"
 dependencies = [
  "controlon-core",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hex",
  "qrcode",
  "reqwest 0.12.28",
