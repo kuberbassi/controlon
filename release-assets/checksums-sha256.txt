@@ -1,2 +1,2 @@
-58000fae53ec72a50c783dcb3b202b30275be4323c5d46d19f566280dacc1c88  ControlON-2.0.6-windows-x64-setup.exe
-8e4e5716318e79cadfbbb96a1be640054ac33ad69806b25d75923e564184a25f  ControlON-2.0.6-android-universal.apk
+0c226d8231c8eb8a6543b0fa73f1707f1a4ce8a341dbea03ec963f9d3e9f2089  ControlON-2.0.7-windows-x64-setup.exe
+c4a1e07dcfbefcf5175264ff943f6ce03889f099045ca2d42406c78138ec055f  ControlON-2.0.7-android-universal.apk

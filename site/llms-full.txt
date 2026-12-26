@@ -49,8 +49,8 @@ is published; protocol cadence must not be presented as a latency benchmark.
 ## Downloads and requirements
 
 - Latest release: https://github.com/kuberbassi/controlon/releases/latest
-- Windows installer: `ControlON-2.0.6-windows-x64-setup.exe`
-- Android APK: `ControlON-2.0.6-android-universal.apk`
+- Windows installer: `ControlON-2.0.7-windows-x64-setup.exe`
+- Android APK: `ControlON-2.0.7-android-universal.apk`
 - Required separate driver: ViGEmBus 1.22.0,
   https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe
 - Supported OS: Windows 10/11 x64 and Android 9.0+
