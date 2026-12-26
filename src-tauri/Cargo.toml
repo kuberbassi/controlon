@@ -1,6 +1,6 @@
 [package]
 name = "controlon-desktop"
-version = "2.0.9"
+version = "2.0.10"
 description = "ControlON Windows controller companion"
 authors = ["Kuber Bassi"]
 license = "GPL-3.0-only"
