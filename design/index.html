@@ -205,6 +205,14 @@
     .update-check:disabled, .update-install:disabled { opacity: .6; cursor: wait; }
     .more-settings-toggle { width: 100%; min-height: 42px; margin-top: 7px; padding: 9px 2px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; display: flex; align-items: center; justify-content: flex-start; gap: 12px; color: var(--subtle); cursor: pointer; font-size: 12px; font-weight: 680; transition: color .16s ease, background-color .16s ease; }
     .more-settings-toggle:hover { color: var(--text); }
+    .dev-credits { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .dev-credits-author { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; transition: color .16s ease; }
+    .dev-credits-author:hover { color: var(--text); }
+    .dev-credits-author svg { width: 14px; height: 14px; flex: 0 0 14px; opacity: .75; }
+    .dev-credits-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .dev-icon-btn { width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-low); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; text-decoration: none; transition: color .16s ease, background-color .16s ease, border-color .16s ease, transform .14s ease; }
+    .dev-icon-btn:hover { color: var(--text); background: var(--surface-high); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); transform: translateY(-1px); }
+    .dev-icon-btn svg { width: 16px; height: 16px; }
     .more-settings-label { display: flex; align-items: center; gap: 10px; }
     .more-settings-label .material-symbols-rounded { color: var(--accent); font-size: 19px; }
     .settings-dialog { width: min(420px, calc(100vw - 32px)); max-height: min(480px, calc(100vh - 40px)); padding: 18px; overflow: auto; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
@@ -346,12 +354,18 @@
             <div class="setting-row"><div><div class="setting-name">Desktop version</div><div class="setting-help">Installed companion version.</div></div><span class="setting-value" id="app-version">Loading…</span></div>
             <div class="update-controls"><span class="setting-help" id="update-status-text">Updates are verified first.</span><div class="update-buttons"><button class="update-install" id="update-install" type="button" hidden>Install &amp; restart</button><button class="update-check" id="update-check" type="button">Check now</button></div></div>
             <button class="more-settings-toggle" id="more-settings-toggle" type="button" aria-haspopup="dialog" aria-controls="settings-dialog"><span class="more-settings-label"><span class="material-symbols-rounded" aria-hidden="true">tune</span>Additional options</span></button>
-            <div class="setting-row" style="display:block;padding-top:12px;margin-top:8px;border-top:1px solid var(--line);">
-              <div class="setting-help" style="margin-bottom:6px;">Built by <strong style="color:var(--text);">Kuber Bassi</strong></div>
-              <div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;">
-                <a href="https://github.com/kuberbassi/controlon" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none;font-weight:600;">GitHub</a>
-                <a href="https://kuberbassi.com" target="_blank" rel="noopener noreferrer" style="color:var(--muted);text-decoration:none;">kuberbassi.com</a>
-                <a href="mailto:me@kuberbassi.com" target="_blank" rel="noopener noreferrer" style="color:var(--muted);text-decoration:none;">me@kuberbassi.com</a>
+            <div class="dev-credits" aria-label="Developer credits">
+              <a class="dev-credits-author" href="https://kuberbassi.com" target="_blank" rel="noopener noreferrer" title="kuberbassi.com">
+                <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM96,128a32,32,0,0,0,57.6,19.2,8,8,0,0,1,12.8,9.61,48,48,0,1,1,0-57.62,8,8,0,0,1-12.8,9.61A32,32,0,0,0,96,128Z"/></svg>
+                <span>Kuber Bassi</span>
+              </a>
+              <div class="dev-credits-actions">
+                <a class="dev-icon-btn" href="https://github.com/kuberbassi/controlon" target="_blank" rel="noopener noreferrer" aria-label="ControlON on GitHub" title="GitHub">
+                  <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M208.31,75.68A59.78,59.78,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58.14,58.14,0,0,0,208.31,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.72,41.72,0,0,1,200,104Z"/></svg>
+                </a>
+                <a class="dev-icon-btn" href="mailto:me@kuberbassi.com" target="_blank" rel="noopener noreferrer" aria-label="Email me@kuberbassi.com" title="me@kuberbassi.com">
+                  <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z"/></svg>
+                </a>
               </div>
             </div>
           </section>

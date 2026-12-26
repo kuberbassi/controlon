@@ -920,10 +920,6 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             setOnClickListener { checkForAppUpdate(showUpToDate = true) }
         }
         content.addView(updateButton, matchWidth())
-        val githubRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
         val releasesButton = MaterialButton(
             this,
             null,
@@ -933,46 +929,61 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             isAllCaps = false
             setOnClickListener { openLatestReleasePage() }
         }
-        val githubButton = MaterialButton(
-            this,
-            null,
-            com.google.android.material.R.attr.materialButtonOutlinedStyle,
-        ).apply {
-            text = "GitHub"
-            isAllCaps = false
-            setOnClickListener { openGitHubRepo() }
-        }
-        githubRow.addView(releasesButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
-        githubRow.addView(githubButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
-        content.addView(githubRow, matchWidth())
-        content.addView(TextView(this).apply {
-            text = "Built by Kuber Bassi"
-            textSize = 11f
-            setTextColor(getColor(R.color.controlon_secondary))
-            setPadding(0, dp(10), 0, dp(4))
+        content.addView(releasesButton, matchWidth())
+
+        content.addView(View(this).apply {
+            setBackgroundColor(Color.argb(38, 255, 255, 255))
+        }, LinearLayout.LayoutParams(-1, dp(1)).apply {
+            topMargin = dp(12)
+            bottomMargin = dp(10)
         })
+
+        val makeIconPill = { iconRes: Int, contentDesc: String, onClick: () -> Unit ->
+            android.widget.ImageButton(this).apply {
+                setImageResource(iconRes)
+                imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.controlon_on_surface))
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                contentDescription = contentDesc
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb(24, 255, 255, 255))
+                    setStroke(dp(1), Color.argb(40, 255, 255, 255))
+                }
+                setOnClickListener { onClick() }
+            }
+        }
         val creditsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(4))
         }
-        val websiteButton = TextView(this).apply {
-            text = "kuberbassi.com"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.controlon_secondary))
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+        val authorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setOnClickListener { openExternalUrl("https://kuberbassi.com", "website") }
+            addView(android.widget.ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_phosphor_copyright)
+                imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.controlon_secondary))
+            }, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(6) })
+            addView(TextView(this@MainActivity).apply {
+                text = "Kuber Bassi"
+                textSize = 13f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(getColor(R.color.controlon_secondary))
+            })
         }
-        val emailButton = TextView(this).apply {
-            text = "me@kuberbassi.com"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.controlon_secondary))
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-            setOnClickListener { openExternalUrl("mailto:me@kuberbassi.com", "email client") }
-        }
-        creditsRow.addView(websiteButton, LinearLayout.LayoutParams(0, -2, 1f))
-        creditsRow.addView(emailButton, LinearLayout.LayoutParams(0, -2, 1f))
+        creditsRow.addView(authorRow, LinearLayout.LayoutParams(0, -2, 1f))
+        creditsRow.addView(
+            makeIconPill(R.drawable.ic_phosphor_github, "ControlON on GitHub") { openGitHubRepo() },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) },
+        )
+        creditsRow.addView(
+            makeIconPill(R.drawable.ic_phosphor_mail, "Email me@kuberbassi.com") {
+                openExternalUrl("mailto:me@kuberbassi.com", "email client")
+            },
+            LinearLayout.LayoutParams(dp(36), dp(36)),
+        )
         content.addView(creditsRow, matchWidth())
 
         val scroll = NestedScrollView(this).apply {
