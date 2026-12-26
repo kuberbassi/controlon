@@ -34,7 +34,7 @@
   let wasDormant = false;
   let updateBusy = false;
   let availableUpdate = null;
-  let updateStatusMessage = 'Updates are verified first.';
+  let updateStatusMessage = 'Updates are verified first';
   let settingsState = {
     startWithWindows: true,
     startInTray: true,
@@ -53,7 +53,7 @@
     themeLabel.textContent = dark ? 'Light mode' : 'Dark mode';
     themeButton.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} mode`);
     themeIcon.textContent = dark ? 'light_mode' : 'dark_mode';
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#15121b' : '#f5f2fa';
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#131118' : '#f6f4fa';
   }
   let themeMode = readPreference('controlon-theme') || 'light';
   applyTheme(themeMode);
@@ -313,7 +313,7 @@
     if (renderKey === lastRenderKey) {
       for (const c of slots) {
         const rateEl = document.querySelector(`[data-rate-slot="${c.slot}"]`);
-        if (rateEl && c.connected) rateEl.innerHTML = `${rateFor(c).toFixed(1)} <small>frames/s</small>`;
+        if (rateEl && c.connected) rateEl.innerHTML = `${rateFor(c).toFixed(1)} <small>fps</small>`;
       }
       return;
     }
@@ -326,27 +326,28 @@
       const actions = c.phoneId
         ? `<div class="controller-actions">${active ? `<button class="mini-btn" type="button" data-action="rumble" data-slot="${c.slot}">Test vibration</button><button class="mini-btn" type="button" data-action="disconnect" data-slot="${c.slot}">Disconnect</button>` : ''}<button class="mini-btn danger" type="button" data-action="forget" data-slot="${c.slot}">Forget phone</button></div>`
         : '';
+      const dotClass = active ? 'connected-dot is-live' : c.phoneId ? 'connected-dot is-paired' : 'connected-dot';
+      const cardClass = active ? 'card controller-card is-live' : 'card controller-card';
       return `
-        <article class="card controller-card">
-          <span class="controller-watermark" aria-hidden="true"></span>
+        <article class="${cardClass}">
           <div class="device-head">
             <div class="device-id">
               <div class="device-icon">${phoneIcon}</div>
-              <div>
+              <div class="device-meta">
                 <div class="device-name">${escapeHtml(name)}</div>
                 <div class="device-kind">${c.phoneId ? 'Android phone' : 'Ready to pair'}</div>
               </div>
             </div>
-            <span class="player-name">PLAYER ${c.slot + 1}</span>
+            <span class="player-name">P${c.slot + 1}</span>
           </div>
           <div class="device-health">
-            <span class="connected"><i class="connected-dot" style="${active ? '' : 'background:var(--outline);box-shadow:none'}"></i>${active ? 'Connected' : c.phoneId ? 'Paired · offline' : 'Available'}</span>
+            <span class="connected"><i class="${dotClass}"></i>${active ? 'Connected' : c.phoneId ? 'Paired · offline' : 'Available'}</span>
             <span class="latency">${active ? 'Live' : 'Idle'}</span>
           </div>
           <div class="metrics">
             <div class="metric">
               <div class="metric-label">Accepted input</div>
-              <div class="metric-value" data-rate-slot="${c.slot}">${active ? `${frameRate} <small>frames/s</small>` : '—'}</div>
+              <div class="metric-value" data-rate-slot="${c.slot}">${active ? `${frameRate} <small>fps</small>` : '—'}</div>
             </div>
             <div class="metric">
               <div class="metric-label">Virtual gamepad</div>
