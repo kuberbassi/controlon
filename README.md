@@ -103,3 +103,8 @@ For implementation details, see [ARCHITECTURE.md](ARCHITECTURE.md) and
 
 
 Copyright © 2026 Kuber Bassi. Original project source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Third-party components and assets retain their own licenses and notices.
+
+
+## Code signing policy
+
+See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing status, team roles, privacy policy, and verification details. Windows installers are currently verified with SHA-256 checksums and GitHub Artifact Attestations; free SignPath Foundation signing is planned / pending approval.
