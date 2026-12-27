@@ -17,16 +17,14 @@
   const hostAddressChip = document.getElementById('host-address-chip');
   const hostAddressText = document.getElementById('host-address-text');
   let currentHostEndpoint = '';
-  const rates = new Map();
+  let hostAddressVisible = false;
+  let currentPairingEndpoint = '';
+  let pairingRequest = 0;
+  let pairingLoading = false;
   let currentPairingCode = '';
   let pairingExpiresAt = 0;
-  let pairingStartCount = 0;
-  let pairingStartConnectedCount = 0;
-  let lastPairedCount = 0;
   let lastConnectedCount = 0;
   let toastTimer;
-  let previousCounts = new Map();
-  let previousAt = performance.now();
   let lastRenderKey = '';
   let pollTimer = null;
   let pairingTimer = null;
@@ -254,10 +252,9 @@
     toast.classList.remove('show');
   });
   const phoneIcon = '<span class="material-symbols-rounded" aria-hidden="true">smartphone</span>';
-  function rateFor(c) { return rates.get(c.slot) ?? 0; }
   function escapeHtml(text) { return String(text).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])); }
 
-  function render(status) {
+  function render(status, requestCode = currentPairingCode) {
     const controllers = status.controllers || [];
     const slots = Array.from({ length: 4 }, (_, slot) =>
       controllers.find(controller => controller.slot === slot) ||
@@ -265,12 +262,11 @@
     );
     const connected = status.connectedCount || 0;
     root.dataset.connected = connected > 0 ? 'true' : 'false';
-    if (currentPairingCode && ((status.pairedCount || 0) > pairingStartCount || connected > pairingStartConnectedCount)) {
-      stopPairingCountdown();
-      document.getElementById('pair-dialog').close();
-      notify('Phone paired. It now has its own player slot.');
+    if (currentPairingCode && requestCode === currentPairingCode && status.pairingCompleted &&
+        document.getElementById('pair-dialog').open) {
+      closePairingDialog();
+      notify('Phone paired successfully.');
     }
-    lastPairedCount = status.pairedCount || 0;
     lastConnectedCount = connected;
 
     if (enableDriverBtn) {
@@ -278,15 +274,10 @@
       const starting = driverText.includes('Waiting') || driverText.includes('Starting');
       enableDriverBtn.hidden = Boolean(status.appUnavailable) || Boolean(status.elevated) || Boolean(status.driverReady) || starting;
     }
-    if (hostAddressChip) {
-      if (status.address && status.port) {
-        currentHostEndpoint = `${status.address}:${status.port}`;
-        hostAddressText.textContent = currentHostEndpoint;
-        hostAddressChip.hidden = false;
-      } else {
-        hostAddressChip.hidden = true;
-      }
-    }
+    currentHostEndpoint = status.address && status.port ? `${status.address}:${status.port}` : '';
+    hostAddressChip.hidden = !currentHostEndpoint;
+    if (!currentHostEndpoint) hostAddressVisible = false;
+    renderHostAddress();
     document.getElementById('host-label').textContent = status.appUnavailable
       ? 'Preview mode'
       : status.listening ? 'PC ready' : 'Host offline';
@@ -294,40 +285,28 @@
       ? 'var(--outline)'
       : status.listening ? 'var(--success)' : 'var(--error)';
     document.getElementById('slot-count').textContent = status.appUnavailable
-      ? 'Four player slots · install the desktop app to connect'
-      : `${connected} connected · ${status.pairedCount || 0} paired · 4 player slots`;
-    document.getElementById('host-detail').textContent = status.appUnavailable
-      ? 'Install the Windows companion to view local network status and pair phones.'
-      : status.address && status.port
-        ? `${status.address}:${status.port} · Encrypted local network`
-        : 'Waiting for the local network host.';
+      ? 'Four player slots'
+      : `${connected} of 4 connected \u00b7 ${status.pairedCount || 0} paired`;
+    document.getElementById('host-detail').textContent = status.listening
+      ? 'Encrypted local network'
+      : 'Waiting for local network';
     document.getElementById('driver-detail').textContent = status.appUnavailable
       ? 'Desktop app required'
-      : status.driver || 'ViGEmBus status unavailable';
+      : status.driverReady ? 'Ready' : /Waiting|Starting/.test(status.driver || '') ? 'Starting' : 'Needs attention';
+    document.getElementById('driver-detail').title = status.driver || '';
 
-    const renderKey = JSON.stringify({
-      d: status.driver,
-      a: status.address,
-      c: slots.map(c => [c.slot, c.phoneId, c.name, c.connected]),
-    });
-    if (renderKey === lastRenderKey) {
-      for (const c of slots) {
-        const rateEl = document.querySelector(`[data-rate-slot="${c.slot}"]`);
-        if (rateEl && c.connected) rateEl.innerHTML = `${rateFor(c).toFixed(1)} <small>fps</small>`;
-      }
-      return;
-    }
+    const renderKey = JSON.stringify(slots.map(c => [c.slot, c.phoneId, c.name, c.connected]));
+    if (renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
 
     document.getElementById('controller-grid').innerHTML = slots.map(c => {
       const active = c.connected;
       const name = c.name || (c.phoneId ? 'Paired phone' : 'Available');
-      const frameRate = rateFor(c).toFixed(1);
       const actions = c.phoneId
         ? `<div class="controller-actions">${active ? `<button class="mini-btn" type="button" data-action="rumble" data-slot="${c.slot}">Test vibration</button><button class="mini-btn" type="button" data-action="disconnect" data-slot="${c.slot}">Disconnect</button>` : ''}<button class="mini-btn danger" type="button" data-action="forget" data-slot="${c.slot}">Forget phone</button></div>`
         : '';
       const dotClass = active ? 'connected-dot is-live' : c.phoneId ? 'connected-dot is-paired' : 'connected-dot';
-      const cardClass = active ? 'card controller-card is-live' : 'card controller-card';
+      const cardClass = active ? 'card controller-card is-live' : c.phoneId ? 'card controller-card' : 'card controller-card is-empty';
       return `
         <article class="${cardClass}">
           <div class="device-head">
@@ -335,24 +314,13 @@
               <div class="device-icon">${phoneIcon}</div>
               <div class="device-meta">
                 <div class="device-name">${escapeHtml(name)}</div>
-                <div class="device-kind">${c.phoneId ? 'Android phone' : 'Ready to pair'}</div>
+                <div class="device-kind">${c.phoneId ? 'Android phone' : 'Player slot'}</div>
               </div>
             </div>
             <span class="player-name">P${c.slot + 1}</span>
           </div>
           <div class="device-health">
-            <span class="connected"><i class="${dotClass}"></i>${active ? 'Connected' : c.phoneId ? 'Paired · offline' : 'Available'}</span>
-            <span class="latency">${active ? 'Live' : 'Idle'}</span>
-          </div>
-          <div class="metrics">
-            <div class="metric">
-              <div class="metric-label">Accepted input</div>
-              <div class="metric-value" data-rate-slot="${c.slot}">${active ? `${frameRate} <small>fps</small>` : '—'}</div>
-            </div>
-            <div class="metric">
-              <div class="metric-label">Virtual gamepad</div>
-              <div class="metric-value">${active ? `XInput <small>slot ${c.slot + 1}</small>` : 'XInput ready'}</div>
-            </div>
+            <span class="connected"><i class="${dotClass}"></i>${active ? 'Connected' : c.phoneId ? 'Paired, offline' : 'Ready to pair'}</span>
           </div>
           ${actions}
         </article>`;
@@ -381,17 +349,30 @@
     }
   });
 
-  if (hostAddressChip) {
-    hostAddressChip.addEventListener('click', async () => {
-      if (!currentHostEndpoint) return;
-      try {
-        await navigator.clipboard.writeText(currentHostEndpoint);
-        notify(`Copied PC address: ${currentHostEndpoint}`);
-      } catch {
-        notify(`PC address: ${currentHostEndpoint}`);
-      }
-    });
+  function renderHostAddress() {
+    hostAddressText.textContent = hostAddressVisible ? currentHostEndpoint : 'Show IP';
+    hostAddressChip.setAttribute('aria-pressed', String(hostAddressVisible));
+    hostAddressChip.title = hostAddressVisible ? 'Hide PC address' : 'Show PC address';
+    document.getElementById('host-address-slash').setAttribute('visibility', hostAddressVisible ? 'visible' : 'hidden');
+    document.getElementById('copy-host-address').hidden = !hostAddressVisible;
   }
+  function hideHostAddress() {
+    hostAddressVisible = false;
+    renderHostAddress();
+  }
+  hostAddressChip.addEventListener('click', () => {
+    if (!currentHostEndpoint) return;
+    hostAddressVisible = !hostAddressVisible;
+    renderHostAddress();
+  });
+  document.getElementById('copy-host-address').addEventListener('click', async () => {
+    if (!hostAddressVisible) return;
+    try {
+      await navigator.clipboard.writeText(currentHostEndpoint);
+      notify('PC address copied.');
+    } catch { notify('Could not copy the PC address.'); }
+  });
+  window.addEventListener('blur', hideHostAddress);
 
   if (enableDriverBtn) {
     enableDriverBtn.addEventListener('click', async () => {
@@ -435,14 +416,9 @@
       return;
     }
     try {
+      const requestCode = currentPairingCode;
       const data = await invoke('get_host_status');
-      const now = performance.now(); const elapsed = Math.max(1, now - previousAt);
-      for (const c of data.controllers || []) {
-        const prior = previousCounts.get(c.slot);
-        rates.set(c.slot, prior === undefined ? 0 : Math.max(0, (c.inputFrames - prior) * 1000 / elapsed));
-      }
-      previousCounts = new Map((data.controllers || []).map(c => [c.slot, c.inputFrames])); previousAt = now;
-      render(data);
+      render(data, requestCode);
     } catch (error) {
       document.getElementById('host-label').textContent = 'Host unavailable';
       document.getElementById('slot-count').textContent = 'Retrying…';
@@ -458,6 +434,8 @@
     const dormant = document.hidden || isMinimized;
     root.dataset.minimized = dormant ? 'true' : 'false';
     if (dormant) {
+      hideHostAddress();
+      if (document.getElementById('pair-dialog').open) closePairingDialog();
       wasDormant = true;
       return;
     }
@@ -509,66 +487,115 @@
     }).catch(() => {});
   }
 
+  const pairDialog = document.getElementById('pair-dialog');
+  const pairCode = document.getElementById('pair-code');
+  const pairAddress = document.getElementById('pair-address');
+  const refreshPairing = document.getElementById('refresh-pairing');
+  const manualPairing = document.getElementById('manual-pairing');
+  function renderManualPairing() {
+    const visible = manualPairing.open && Boolean(currentPairingCode) && Date.now() < pairingExpiresAt;
+    document.getElementById('pair-manual-address').textContent = visible ? currentPairingEndpoint : '';
+    document.getElementById('pair-manual').textContent = visible ? currentPairingCode : '';
+    document.getElementById('copy-address').disabled = !visible;
+    document.getElementById('copy-code').disabled = !visible;
+  }
+  function clearPairing(cancel = true) {
+    const code = currentPairingCode;
+    currentPairingCode = '';
+    currentPairingEndpoint = '';
+    clearInterval(pairingTimer);
+    pairingTimer = null;
+    manualPairing.open = false;
+    renderManualPairing();
+    pairCode.replaceChildren();
+    pairCode.setAttribute('aria-busy', 'false');
+    if (cancel && code && invoke) invoke('cancel_pairing', { code }).catch(() => {});
+  }
   function updatePairingCountdown() {
     if (!currentPairingCode) return;
     const remaining = Math.max(0, Math.ceil((pairingExpiresAt - Date.now()) / 1000));
-    document.getElementById('pair-address').textContent = remaining
-      ? `Expires in ${remaining} seconds · keep both devices on the same Wi-Fi`
-      : 'QR expired · click Refresh QR for a new code.';
-    document.getElementById('copy-code').textContent = remaining ? 'Copy code' : 'Refresh QR';
-    if (remaining === 0 && pairingTimer) {
-      clearInterval(pairingTimer);
-      pairingTimer = null;
+    if (!remaining) {
+      clearPairing();
+      pairAddress.textContent = 'Code expired. Generate a new one.';
+      pairCode.textContent = 'QR code expired';
+      return;
     }
-  }
-
-  function stopPairingCountdown() {
-    currentPairingCode = '';
-    if (pairingTimer) {
-      clearInterval(pairingTimer);
-      pairingTimer = null;
-    }
+    pairAddress.textContent = `Expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
   }
 
   async function openPairingDialog() {
     if (!invoke) return notify('Pairing is available in the installed Windows companion.');
+    if (pairingLoading) return;
+    if (!pairDialog.open) pairDialog.showModal();
+    hideHostAddress();
+    clearPairing();
+    const request = ++pairingRequest;
+    pairingLoading = true;
+    refreshPairing.disabled = true;
+    pairCode.setAttribute('aria-busy', 'true');
+    pairCode.textContent = 'Preparing QR code...';
+    pairAddress.textContent = 'Preparing code...';
     try {
       const pairing = await invoke('start_pairing');
+      if (request !== pairingRequest || !pairDialog.open) {
+        invoke('cancel_pairing', { code: pairing.code }).catch(() => {});
+        return;
+      }
       currentPairingCode = pairing.code;
-      pairingStartCount = lastPairedCount;
-      pairingStartConnectedCount = lastConnectedCount;
+      currentPairingEndpoint = `${pairing.address}:${pairing.port}`;
       pairingExpiresAt = Date.now() + pairing.expiresInSeconds * 1000;
       const width = pairing.qrWidth;
+      const logoStart = (width - 9) / 2;
       let path = '';
       pairing.qrModules.forEach((dark, index) => {
-        if (dark) path += `M${index % width} ${Math.floor(index / width)}h1v1h-1z`;
+        const x = index % width, y = Math.floor(index / width);
+        if (pairing.qrLogo && x >= logoStart && x < logoStart + 9 && y >= logoStart && y < logoStart + 9) return;
+        if (dark) path += `M${x} ${y}h1v1h-1z`;
       });
-      document.getElementById('pair-code').innerHTML = `<svg viewBox="-2 -2 ${width + 4} ${width + 4}" role="img" aria-label="Scan to pair this phone"><path fill="#fff" d="M-2 -2h${width + 4}v${width + 4}H-2z"/><path fill="#211c2b" d="${path}"/></svg>`;
-      document.getElementById('pair-manual').textContent = `${pairing.pcName} · ${pairing.address}:${pairing.port} · Manual code: ${pairing.code}`;
-      const dialog = document.getElementById('pair-dialog');
-      if (!dialog.open) dialog.showModal();
+      const logo = pairing.qrLogo
+        ? `<svg x="${logoStart + 1}" y="${logoStart + 1}" width="7" height="7" viewBox="0 0 64 64" shape-rendering="geometricPrecision"><path fill="#291b40" d="M43 11h8l-7 9H25c-7 0-11 4-11 12s4 12 11 12h19l7 9H25C12 53 5 45 5 32s7-21 20-21h18Z"/><path fill="#7652bd" d="M29 22v20l17-10-17-10Z"/></svg>` : '';
+      pairCode.innerHTML = `<svg viewBox="-4 -4 ${width + 8} ${width + 8}" role="img" aria-label="Scan to pair your phone"><rect x="-4" y="-4" width="${width + 8}" height="${width + 8}" fill="#fff"/><path fill="#291b40" d="${path}"/>${logo}</svg>`;
+      pairCode.setAttribute('aria-busy', 'false');
+      renderManualPairing();
       updatePairingCountdown();
-      if (pairingTimer) clearInterval(pairingTimer);
-      pairingTimer = setInterval(updatePairingCountdown, 250);
-    } catch (error) { notify(`Could not start pairing: ${error}`); }
+      pairingTimer = setInterval(updatePairingCountdown, 1000);
+      refresh();
+    } catch {
+      if (request !== pairingRequest) return;
+      pairCode.setAttribute('aria-busy', 'false');
+      pairCode.textContent = 'Could not create a QR code.';
+      pairAddress.textContent = 'Try generating a new code.';
+    } finally {
+      pairingLoading = false;
+      refreshPairing.disabled = false;
+    }
   }
 
   document.querySelector('.pair-button').addEventListener('click', openPairingDialog);
-  document.getElementById('close-pairing').addEventListener('click', () => {
-    stopPairingCountdown();
-    document.getElementById('pair-dialog').close();
+  refreshPairing.addEventListener('click', openPairingDialog);
+  function closePairingDialog() {
+    pairingRequest++;
+    clearPairing();
+    if (pairDialog.open) pairDialog.close();
+  }
+  document.getElementById('close-pairing').addEventListener('click', closePairingDialog);
+  pairDialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    closePairingDialog();
   });
-  document.getElementById('pair-dialog').addEventListener('close', stopPairingCountdown);
-  document.getElementById('copy-code').addEventListener('click', async () => {
-    if (!currentPairingCode || Date.now() >= pairingExpiresAt) {
-      await openPairingDialog();
-      return;
-    }
+  pairDialog.addEventListener('close', () => {
+    if (!pairDialog.open && currentPairingCode) closePairingDialog();
+  });
+  manualPairing.addEventListener('toggle', renderManualPairing);
+  async function copyPairingValue(value, label) {
+    if (!manualPairing.open || !currentPairingCode || Date.now() >= pairingExpiresAt) return;
     try {
-      await navigator.clipboard.writeText(currentPairingCode);
-      notify('Pair code copied. Scan the QR code or paste it on your phone.');
-    } catch { notify('Select the code and copy it to your phone.'); }
-  });
+      await navigator.clipboard.writeText(value);
+      notify(label + ' copied.');
+    } catch { notify('Select and copy the value manually.'); }
+  }
+  document.getElementById('copy-code').addEventListener('click', () => copyPairingValue(currentPairingCode, 'Pairing code'));
+  document.getElementById('copy-address').addEventListener('click', () => copyPairingValue(currentPairingEndpoint, 'PC address'));
 
   if (fixDuplicateStartupBtn) {
     fixDuplicateStartupBtn.addEventListener('click', async () => {

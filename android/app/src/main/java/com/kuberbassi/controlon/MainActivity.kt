@@ -720,7 +720,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val sheet = BottomSheetDialog(this)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(12))
+            setPadding(dp(20), dp(4), dp(20), dp(12))
         }
 
         content.addView(TextView(this).apply {
@@ -1127,7 +1127,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val shorterScreenDimension = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
         val sheetHeight = minOf(
             dp(620),
-            (shorterScreenDimension * 0.75f).toInt() - dp(72),
+            (shorterScreenDimension * 0.75f).toInt() - dp(92),
         ).coerceAtLeast(dp(180))
         val doneButton = MaterialButton(this).apply {
             text = "Done"
@@ -1136,6 +1136,19 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         }
         val sheetLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            // Keep the handle fixed above the scrolling settings content.
+            addView(View(this@MainActivity).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(3).toFloat()
+                    setColor(getColor(R.color.controlon_secondary))
+                    alpha = 110
+                }
+            }, LinearLayout.LayoutParams(dp(36), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(12)
+                bottomMargin = dp(10)
+            })
             addView(scroll, LinearLayout.LayoutParams(-1, sheetHeight))
             addView(doneButton, LinearLayout.LayoutParams(-1, dp(48)).apply {
                 setMargins(dp(20), dp(4), dp(20), dp(12))

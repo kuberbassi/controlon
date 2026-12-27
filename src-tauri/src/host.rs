@@ -52,6 +52,7 @@ pub struct HostStatus {
     pub elevated: bool,
     pub paired_count: usize,
     pub connected_count: usize,
+    pub pairing_completed: bool,
     pub controllers: Vec<ControllerStatus>,
 }
 
@@ -65,6 +66,7 @@ pub struct PairingInfo {
     pub pc_name: String,
     pub expires_in_seconds: u64,
     pub qr_width: usize,
+    pub qr_logo: bool,
     pub qr_modules: Vec<bool>,
 }
 
@@ -95,6 +97,7 @@ struct HostData {
     router: ControllerRouter,
     secrets: HashMap<PhoneId, [u8; 32]>,
     pending_pairing: Option<PendingPairing>,
+    pairing_completed: bool,
     live: HashMap<PhoneId, LiveRoute>,
     paths: StoragePaths,
 }
@@ -547,6 +550,7 @@ impl HostService {
             router,
             secrets,
             pending_pairing: None,
+            pairing_completed: false,
             live: HashMap::new(),
             paths: StoragePaths {
                 pairings_file,
@@ -676,6 +680,7 @@ impl HostService {
             elevated,
             paired_count,
             connected_count: state.router.connected_count(),
+            pairing_completed: state.pairing_completed,
             controllers,
         }
     }
@@ -684,10 +689,7 @@ impl HostService {
         let mut code = [0u8; 32];
         getrandom::fill(&mut code)
             .map_err(|error| format!("Could not generate a secure pairing code: {error}"))?;
-        self.data.lock().unwrap().pending_pairing = Some(PendingPairing {
-            code,
-            expires_at: Instant::now() + PAIRING_LIFETIME,
-        });
+        let pairing_secret = code;
         let code = encode_hex(&code);
         let addresses = refresh_local_ipv4s();
         let primary = addresses
@@ -703,8 +705,36 @@ impl HostService {
             payload.push_str("&alt=");
             payload.push_str(&addresses[1..].join(","));
         }
-        let qr = qrcode::QrCode::new(payload.as_bytes())
+        // High error correction and an alignment-pattern-free center allow a small brand mark.
+        let mut qr =
+            qrcode::QrCode::with_error_correction_level(payload.as_bytes(), qrcode::EcLevel::H)
+                .map_err(|error| format!("Could not create the pairing QR code: {error}"))?;
+        let version = match qr.version() {
+            qrcode::Version::Normal(version) => version,
+            _ => 0,
+        };
+        let branded_version = match version {
+            7..=13 => 14,
+            21..=27 => 28,
+            _ => version,
+        };
+        if branded_version != version {
+            qr = qrcode::QrCode::with_version(
+                payload.as_bytes(),
+                qrcode::Version::Normal(branded_version),
+                qrcode::EcLevel::H,
+            )
             .map_err(|error| format!("Could not create the pairing QR code: {error}"))?;
+        }
+        let qr_logo = matches!(branded_version, 14..=20 | 28..=34);
+        {
+            let mut state = self.data.lock().unwrap();
+            state.pairing_completed = false;
+            state.pending_pairing = Some(PendingPairing {
+                code: pairing_secret,
+                expires_at: Instant::now() + PAIRING_LIFETIME,
+            });
+        }
         Ok(PairingInfo {
             code,
             address: primary,
@@ -713,12 +743,24 @@ impl HostService {
             pc_name,
             expires_in_seconds: PAIRING_LIFETIME.as_secs(),
             qr_width: qr.width(),
+            qr_logo,
             qr_modules: qr
                 .to_colors()
                 .iter()
                 .map(|color| *color == qrcode::Color::Dark)
                 .collect(),
         })
+    }
+
+    pub fn cancel_pairing(&self, code: &str) {
+        let mut state = self.data.lock().unwrap();
+        if state
+            .pending_pairing
+            .as_ref()
+            .is_some_and(|pair| encode_hex(&pair.code) == code)
+        {
+            state.pending_pairing = None;
+        }
     }
 
     pub fn disconnect_slot(&self, slot: usize) -> Result<(), String> {
@@ -1150,6 +1192,7 @@ fn handle_connection(
                 .is_some_and(|pair| pair.code == secret)
             {
                 state.pending_pairing = None;
+                state.pairing_completed = true;
             }
         }
 

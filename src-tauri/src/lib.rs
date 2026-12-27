@@ -67,6 +67,11 @@ fn start_pairing(host: State<'_, HostService>) -> Result<PairingInfo, String> {
 }
 
 #[tauri::command]
+fn cancel_pairing(host: State<'_, HostService>, code: String) {
+    host.cancel_pairing(&code);
+}
+
+#[tauri::command]
 fn enable_driver(host: State<'_, HostService>) -> Result<(), String> {
     host.enable_driver()
 }
@@ -405,6 +410,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_host_status,
             start_pairing,
+            cancel_pairing,
             enable_driver,
             open_external_url,
             disconnect_slot,

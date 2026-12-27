@@ -1,6 +1,8 @@
 package com.kuberbassi.controlon
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -34,8 +36,6 @@ data class PadState(
 enum class GyroTarget { OFF, RIGHT_STICK, LEFT_STICK }
 
 private object PadPalette {
-    val backgroundTop = Color.rgb(42, 34, 56)
-    val backgroundMiddle = Color.rgb(26, 22, 34)
     val backgroundBottom = Color.rgb(16, 14, 21)
     val surface = Color.rgb(26, 22, 34)
     val surfaceRaised = Color.rgb(48, 38, 63)
@@ -113,20 +113,19 @@ class ControllerPadView(context: Context) : View(context) {
     private val medTypeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     private var bgShader: Shader? = null
     private var idleShader: Shader? = null
-    private var auroraShader: Shader? = null
-    private var secondaryAuroraShader: Shader? = null
-    private val auroraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val auroraPath = Path()
-    private val secondaryAuroraPath = Path()
-    private val doodleDrawable = context.getDrawable(R.drawable.controller_doodle)?.mutate()
-    private var isConnected = false
-    private val auroraFrame = object : Runnable {
-        override fun run() {
-            if (!isConnected || !isAttachedToWindow) return
-            invalidate()
-            postDelayed(this, 80L)
+    private var highlightShader: Shader? = null
+    private var idleHighlightShader: Shader? = null
+    private val grainPaint = Paint().apply {
+        val size = 128
+        val random = kotlin.random.Random(42)
+        val pixels = IntArray(size * size) {
+            val value = if (random.nextBoolean()) 255 else 0
+            Color.argb(random.nextInt(3, 15), value, value, value)
         }
+        val tile = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+        shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     }
+    private var isConnected = false
     private val tempRect = RectF()
     private val controlonPath = Path()
 
@@ -206,14 +205,7 @@ class ControllerPadView(context: Context) : View(context) {
             lastGyroHapticXZone = 0
             lastGyroHapticYZone = 0
         }
-        removeCallbacks(auroraFrame)
-        if (connected && isAttachedToWindow) post(auroraFrame)
         invalidate()
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (isConnected) post(auroraFrame)
     }
 
     @Synchronized
@@ -282,28 +274,29 @@ class ControllerPadView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        bgShader = RadialGradient(
-            w * 0.50f, h * 0.40f, max(w, h) * 0.75f,
-            intArrayOf(PadPalette.backgroundTop, PadPalette.backgroundMiddle, PadPalette.backgroundBottom),
-            floatArrayOf(0f, 0.52f, 1f),
+        val radius = max(w, h).coerceAtLeast(1).toFloat()
+        bgShader = LinearGradient(
+            0f, 0f, w.toFloat(), h.toFloat(),
+            intArrayOf(0xff36294d.toInt(), 0xff1f192e.toInt(), 0xff100e19.toInt()),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        highlightShader = RadialGradient(
+            w * 0.82f, h * 0.12f, radius * 0.68f,
+            intArrayOf(0x776c509f, 0x005e37b2),
+            null,
             Shader.TileMode.CLAMP,
         )
         idleShader = LinearGradient(
             0f, 0f, w.toFloat(), h.toFloat(),
-            intArrayOf(0xffffffff.toInt(), 0xfff8f5ff.toInt(), 0xffeee8f8.toInt()),
-            floatArrayOf(0f, 0.58f, 1f),
+            intArrayOf(0xffe2d3f6.toInt(), 0xfff4effb.toInt(), 0xffd1c9e9.toInt()),
+            floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP,
         )
-        auroraShader = LinearGradient(
-            0f, 0f, w.toFloat(), h.toFloat(),
-            intArrayOf(0x2d9d72ff, 0x557a4bd0, 0x2b5e37b2, 0x005e37b2),
-            floatArrayOf(0f, 0.38f, 0.76f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        secondaryAuroraShader = LinearGradient(
-            w.toFloat(), 0f, 0f, h.toFloat(),
-            intArrayOf(0x226c43b5, 0x3e9b65e8, 0x205d39a8, 0x005d39a8),
-            floatArrayOf(0f, 0.42f, 0.78f, 1f),
+        idleHighlightShader = RadialGradient(
+            w * 0.84f, h * 0.12f, radius * 0.65f,
+            intArrayOf(0x88bfa6ef.toInt(), 0x00c9b6f0),
+            null,
             Shader.TileMode.CLAMP,
         )
     }
@@ -457,85 +450,10 @@ class ControllerPadView(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, width, height, paint)
         paint.shader = null
 
-        if (isConnected) drawAurora(canvas, width, height)
-        drawDoodles(canvas, width, height)
-    }
-
-    private fun drawAurora(canvas: Canvas, width: Float, height: Float) {
-        val phase = SystemClock.uptimeMillis() / 5_000.0
-        val sway = sin(phase).toFloat()
-        val drift = cos(phase * 0.73).toFloat()
-
-        auroraPath.reset()
-        auroraPath.moveTo(0f, height * (0.18f + 0.05f * sway))
-        auroraPath.cubicTo(
-            width * 0.19f, height * (0.02f + 0.06f * drift),
-            width * 0.36f, height * (0.53f + 0.05f * sway),
-            width * 0.58f, height * (0.24f + 0.05f * drift),
-        )
-        auroraPath.cubicTo(
-            width * 0.79f, height * (0.01f + 0.05f * sway),
-            width * 0.91f, height * (0.46f + 0.05f * drift),
-            width, height * (0.20f + 0.04f * sway),
-        )
-        auroraPath.lineTo(width, height * 0.59f)
-        auroraPath.cubicTo(
-            width * 0.80f, height * 0.83f,
-            width * 0.65f, height * (0.35f + 0.04f * sway),
-            width * 0.43f, height * 0.68f,
-        )
-        auroraPath.cubicTo(
-            width * 0.22f, height * 0.91f,
-            width * 0.09f, height * (0.55f + 0.04f * drift),
-            0f, height * 0.80f,
-        )
-        auroraPath.close()
-
-        secondaryAuroraPath.reset()
-        secondaryAuroraPath.moveTo(0f, height * (0.68f + 0.03f * drift))
-        secondaryAuroraPath.cubicTo(
-            width * 0.22f, height * 0.46f,
-            width * 0.41f, height * (0.90f + 0.03f * sway),
-            width * 0.64f, height * 0.61f,
-        )
-        secondaryAuroraPath.cubicTo(
-            width * 0.81f, height * 0.41f,
-            width * 0.92f, height * (0.76f + 0.03f * drift),
-            width, height * 0.53f,
-        )
-        secondaryAuroraPath.lineTo(width, height)
-        secondaryAuroraPath.lineTo(0f, height)
-        secondaryAuroraPath.close()
-
-        auroraPaint.shader = auroraShader
-        canvas.drawPath(auroraPath, auroraPaint)
-        auroraPaint.shader = secondaryAuroraShader
-        canvas.drawPath(secondaryAuroraPath, auroraPaint)
-        auroraPaint.shader = null
-    }
-
-    private fun drawDoodles(canvas: Canvas, width: Float, height: Float) {
-        val size = min(width, height) * 0.16f
-        val alpha = if (isConnected) 62 else 48
-        drawDoodle(canvas, width * 0.31f, height * 0.49f, size, -12f, alpha)
-        drawDoodle(canvas, width * 0.70f, height * 0.47f, size * 0.88f, 14f, alpha)
-        drawDoodle(canvas, width * 0.50f, height * 0.87f, size * 0.72f, -7f, alpha)
-    }
-
-    private fun drawDoodle(canvas: Canvas, centerX: Float, centerY: Float, size: Float, rotation: Float, alpha: Int) {
-        val drawable = doodleDrawable ?: return
-        val halfSize = size / 2f
-        canvas.save()
-        canvas.rotate(rotation, centerX, centerY)
-        drawable.alpha = alpha
-        drawable.setBounds(
-            (centerX - halfSize).toInt(),
-            (centerY - halfSize).toInt(),
-            (centerX + halfSize).toInt(),
-            (centerY + halfSize).toInt(),
-        )
-        drawable.draw(canvas)
-        canvas.restore()
+        paint.shader = if (isConnected) highlightShader else idleHighlightShader
+        if (paint.shader != null) canvas.drawRect(0f, 0f, width, height, paint)
+        paint.shader = null
+        canvas.drawRect(0f, 0f, width, height, grainPaint)
     }
 
     private fun isPressed(bit: Int): Boolean {
@@ -1182,7 +1100,6 @@ class ControllerPadView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(auroraFrame)
         clearActiveControls()
         super.onDetachedFromWindow()
     }
