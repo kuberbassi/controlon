@@ -5,7 +5,23 @@
 use ring::{
     aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
     hkdf::{self, HKDF_SHA256},
+    signature::{UnparsedPublicKey, ED25519},
 };
+
+/// RFC 8410 DER SPKI prefix for a 32-byte raw Ed25519 public key.
+const ED25519_SPKI_PREFIX: [u8; 12] = [
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+];
+
+/// Verify an Ed25519 detached signature against a 44-byte RFC 8410 DER SPKI public key.
+pub fn verify_ed25519_spki(message: &[u8], signature: &[u8], spki_der: &[u8]) -> bool {
+    if spki_der.len() != 44 || spki_der[..12] != ED25519_SPKI_PREFIX {
+        return false;
+    }
+    UnparsedPublicKey::new(&ED25519, &spki_der[12..])
+        .verify(message, signature)
+        .is_ok()
+}
 
 pub const MAX_PLAINTEXT_BYTES: usize = 16 * 1024;
 const SEQUENCE_BYTES: usize = 8;
@@ -265,5 +281,35 @@ mod tests {
             one_first,
             derive_device_secret(&[0x4E; 32], &phone_one).unwrap()
         );
+    }
+
+    #[test]
+    fn ed25519_spki_verifier_accepts_valid_and_rejects_tampered() {
+        use ring::rand::SystemRandom;
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let kp = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let mut spki = Vec::with_capacity(44);
+        spki.extend_from_slice(&ED25519_SPKI_PREFIX);
+        spki.extend_from_slice(kp.public_key().as_ref());
+
+        let manifest = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  ControlON-2.0.12-android-universal.apk\n";
+        let sig = kp.sign(manifest);
+
+        assert!(verify_ed25519_spki(manifest, sig.as_ref(), &spki));
+        assert!(!verify_ed25519_spki(b"tampered", sig.as_ref(), &spki));
+
+        let mut bad_sig = sig.as_ref().to_vec();
+        bad_sig[0] ^= 0x01;
+        assert!(!verify_ed25519_spki(manifest, &bad_sig, &spki));
+
+        let mut bad_header = spki.clone();
+        bad_header[0] ^= 0x01;
+        assert!(!verify_ed25519_spki(manifest, sig.as_ref(), &bad_header));
+
+        assert!(!verify_ed25519_spki(manifest, sig.as_ref(), &spki[..43]));
+        assert!(!verify_ed25519_spki(manifest, &[], &spki));
     }
 }

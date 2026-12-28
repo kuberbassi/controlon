@@ -1112,11 +1112,10 @@ fn handle_connection(
                         if let Some((clean_name, preferred_slot)) = parse_slot_preference(&raw_name)
                         {
                             let _ = state.router.rename(phone, clean_name);
-                            if preferred_slot != existing_slot {
-                                if let Some(detached) =
-                                    state.router.detach(phone, accepted.session())
-                                {
-                                    let _ = detached;
+                            if preferred_slot != existing_slot
+                                && !state.router.status(preferred_slot).connected
+                            {
+                                if state.router.detach(phone, accepted.session()).is_some() {
                                     if state.router.reassign(phone, preferred_slot).is_ok() {
                                         if let Ok((reaccepted, rewelcome)) =
                                             HostPeer::accept_with_pairing(
@@ -1138,9 +1137,30 @@ fn handle_connection(
                                             );
                                             accepted = reaccepted;
                                             welcome_pkt = rewelcome;
+                                        } else {
+                                            return Err(
+                                                "Phone authentication failed while assigning the preferred player slot."
+                                                    .into(),
+                                            );
                                         }
                                     } else {
-                                        let _ = state.router.connect(phone, monotonic_ms());
+                                        let (reaccepted, rewelcome) = HostPeer::accept_with_pairing(
+                                            &mut state.router,
+                                            phone,
+                                            &secret,
+                                            &host_nonce,
+                                            &phone_nonce,
+                                            &first_packet,
+                                            monotonic_ms(),
+                                            newly_paired,
+                                        )
+                                        .map_err(|error| {
+                                            format!(
+                                                "Phone authentication failed ({error:?}). Scan a fresh QR code to re-pair."
+                                            )
+                                        })?;
+                                        accepted = reaccepted;
+                                        welcome_pkt = rewelcome;
                                     }
                                 }
                             }

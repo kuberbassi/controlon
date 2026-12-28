@@ -8,4 +8,5 @@ object NativeCore {
     @JvmStatic external fun nativeSeal(handle: Long, plaintext: ByteArray): ByteArray?
     @JvmStatic external fun nativeOpen(handle: Long, packet: ByteArray): ByteArray?
     @JvmStatic external fun nativeFreeSession(handle: Long)
+    @JvmStatic external fun nativeVerifyEd25519Spki(message: ByteArray, signature: ByteArray, spkiDer: ByteArray): Boolean
 }

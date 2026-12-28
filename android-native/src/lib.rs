@@ -1,9 +1,11 @@
 use std::sync::Mutex;
 
-use controlon_core::secure_session::{derive_device_secret, SessionCipher, SessionRole};
+use controlon_core::secure_session::{
+    derive_device_secret, verify_ed25519_spki, SessionCipher, SessionRole,
+};
 use jni::{
     objects::{JByteArray, JClass},
-    sys::{jbyteArray, jlong},
+    sys::{jboolean, jbyteArray, jlong, JNI_FALSE, JNI_TRUE},
     JNIEnv,
 };
 
@@ -122,5 +124,27 @@ pub extern "system" fn Java_com_kuberbassi_controlon_NativeCore_nativeFreeSessio
         unsafe {
             drop(Box::from_raw(handle as *mut PhoneSession));
         }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_kuberbassi_controlon_NativeCore_nativeVerifyEd25519Spki(
+    env: JNIEnv,
+    _class: JClass,
+    message: JByteArray,
+    signature: JByteArray,
+    spki_der: JByteArray,
+) -> jboolean {
+    let (Ok(message), Ok(signature), Ok(spki_der)) = (
+        env.convert_byte_array(&message),
+        env.convert_byte_array(&signature),
+        env.convert_byte_array(&spki_der),
+    ) else {
+        return JNI_FALSE;
+    };
+    if verify_ed25519_spki(&message, &signature, &spki_der) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
     }
 }

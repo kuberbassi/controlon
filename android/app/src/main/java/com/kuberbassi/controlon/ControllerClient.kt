@@ -254,15 +254,33 @@ class ControllerClient(
         NativeCore.nativeSeal(handle, plaintext) ?: error("Could not encrypt controller input.")
 
     private fun helloMessage(name: String): ByteArray {
+        val clean = name.trim().ifBlank { "Android phone" }
         val pref = store.preferredSlot()
         val tagged = if (pref in 0..3) {
-            val base = name.take(20).trim()
+            val base = utf8Prefix(clean, 20).trim().ifBlank { "Android" }
             "$base@P${pref + 1}"
         } else {
-            name.take(24)
+            utf8Prefix(clean, 24).trim().ifBlank { "Android phone" }
         }
-        val bytes = tagged.toByteArray(Charsets.UTF_8).take(24).toByteArray()
+        val bytes = tagged.toByteArray(Charsets.UTF_8)
         return byteArrayOf(0x01, 0x01, bytes.size.toByte()) + bytes
+    }
+
+    private fun utf8Prefix(value: String, maxBytes: Int): String {
+        val builder = StringBuilder()
+        var used = 0
+        var i = 0
+        while (i < value.length) {
+            val cp = value.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val ch = String(Character.toChars(cp))
+            val byteLen = ch.toByteArray(Charsets.UTF_8).size
+            if (used + byteLen > maxBytes) break
+            builder.append(ch)
+            used += byteLen
+            i += charCount
+        }
+        return builder.toString()
     }
 
     private fun parsePairingCode(value: String): ByteArray {

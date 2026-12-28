@@ -92,7 +92,7 @@ fn open_external_url(url: String) -> Result<(), String> {
         use std::iter;
         use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
         let verb: Vec<u16> = "open".encode_utf16().chain(iter::once(0)).collect();
-        let target: Vec<u16> = url.encode_utf16().chain(iter::once(0)).collect();
+        let target: Vec<u16> = trimmed.encode_utf16().chain(iter::once(0)).collect();
         let result = unsafe {
             ShellExecuteW(
                 std::ptr::null_mut(),
