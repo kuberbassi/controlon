@@ -20,6 +20,8 @@ use tauri::{
 
 static MAIN_MINIMIZED: AtomicBool = AtomicBool::new(false);
 static MAIN_SPAWNING: AtomicBool = AtomicBool::new(false);
+static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
+static APP_READY: AtomicBool = AtomicBool::new(false);
 
 pub struct AppState {
     pub quit: AtomicBool,
@@ -129,9 +131,9 @@ fn test_rumble(host: State<'_, HostService>, slot: usize) -> Result<(), String> 
 
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
-    let mut current = state.settings.lock().unwrap().clone();
+    let mut current = state.settings.lock().unwrap();
     current.start_with_windows = startup::is_enabled()?;
-    Ok(current)
+    Ok(current.clone())
 }
 
 #[tauri::command]
@@ -157,14 +159,34 @@ fn update_settings(
     host: State<'_, HostService>,
     next: AppSettings,
 ) -> Result<AppSettings, String> {
-    startup::set_enabled(next.start_with_windows)?;
+    let mut current = state.settings.lock().unwrap();
+    let startup_changed = current.start_with_windows != next.start_with_windows;
+    if startup_changed {
+        startup::set_enabled(next.start_with_windows)?;
+    }
 
-    let data_dir = settings::save(&state.app_data_dir, &next)?;
-    host.update_data_dir(&data_dir)?;
+    let result = settings::save(&state.app_data_dir, &next).and_then(|data_dir| {
+        if current.portable_settings != next.portable_settings {
+            host.update_data_dir(&data_dir)?;
+        }
+        Ok(())
+    });
+    if let Err(error) = result {
+        if startup_changed {
+            let _ = startup::set_enabled(current.start_with_windows);
+        }
+        if let Ok(previous_dir) = settings::save(&state.app_data_dir, &current) {
+            if current.portable_settings != next.portable_settings {
+                let _ = host.update_data_dir(&previous_dir);
+            }
+        }
+        return Err(error);
+    }
+
     state
         .close_to_tray
         .store(next.close_to_tray, Ordering::Release);
-    *state.settings.lock().unwrap() = next.clone();
+    *current = next.clone();
     Ok(next)
 }
 
@@ -209,7 +231,7 @@ fn show_main_window(app: &AppHandle) {
         return;
     }
 
-    let Some(config) = app.config().app.windows.first().cloned() else {
+    let Some(mut config) = app.config().app.windows.first().cloned() else {
         MAIN_SPAWNING.store(false, Ordering::SeqCst);
         return;
     };
@@ -217,6 +239,17 @@ fn show_main_window(app: &AppHandle) {
     // Build WebviewWindow off the Win32 UI thread so WebView2 COM initialization cannot deadlock.
     let app_spawn = app.clone();
     tauri::async_runtime::spawn(async move {
+        // Leave room for native window borders and the title bar on high-DPI displays.
+        if let Ok(Some(monitor)) = app_spawn.primary_monitor() {
+            let work = monitor.work_area();
+            let scale = monitor.scale_factor();
+            let max_width = (work.size.width as f64 / scale - 32.0).max(280.0);
+            let max_height = (work.size.height as f64 / scale - 64.0).max(280.0);
+            config.width = config.width.min(max_width);
+            config.height = config.height.min(max_height);
+            config.min_width = config.min_width.map(|width| width.min(config.width));
+            config.min_height = config.min_height.map(|height| height.min(config.height));
+        }
         if let Ok(builder) = WebviewWindowBuilder::from_config(&app_spawn, &config) {
             if let Ok(window) = builder.visible(true).build() {
                 let _ = window.show();
@@ -233,8 +266,19 @@ pub fn run() {
     let launched_from_startup = startup::has_autostart_arg(std::env::args());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !startup::has_autostart_arg(args) {
-                show_main_window(app);
+            let from_startup = startup::has_autostart_arg(args);
+            if !from_startup {
+                OPEN_REQUESTED.store(true, Ordering::Release);
+            }
+            if !APP_READY.load(Ordering::Acquire) {
+                return;
+            }
+            if let Some(state) = app.try_state::<AppState>() {
+                let start_in_tray = state.settings.lock().unwrap().start_in_tray;
+                if startup::should_show_window(from_startup, start_in_tray) {
+                    OPEN_REQUESTED.store(false, Ordering::Release);
+                    show_main_window(app);
+                }
             }
         }))
         .setup(move |app| {
@@ -245,9 +289,9 @@ pub fn run() {
 
             if !cfg!(debug_assertions) {
                 if loaded_settings.start_with_windows {
-                    let _ = startup::set_enabled(true);
+                    let _ = startup::ensure_registered();
                 } else {
-                    let _ = startup::cleanup_machine_entries();
+                    let _ = startup::set_enabled(false);
                 }
             }
             if let Ok(enabled) = startup::is_enabled() {
@@ -284,14 +328,6 @@ pub fn run() {
                 latest_update: Mutex::new(None),
                 tray_check_update_item: Mutex::new(Some(check_updates)),
             });
-
-            if !(launched_from_startup && loaded_settings.start_in_tray) {
-                if let Some(config) = app.config().app.windows.first().cloned() {
-                    WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
-                }
-            } else {
-                webview_opt::trim_process_tree(true);
-            }
 
             let mut tray = TrayIconBuilder::with_id("controlon-tray")
                 .tooltip("ControlON is ready")
@@ -338,6 +374,18 @@ pub fn run() {
                 tray = tray.icon(icon);
             }
             tray.build(app)?;
+
+            APP_READY.store(true, Ordering::Release);
+            let requested = OPEN_REQUESTED.swap(false, Ordering::AcqRel);
+            if requested
+                || startup::should_show_window(launched_from_startup, loaded_settings.start_in_tray)
+            {
+                show_main_window(app.handle());
+            } else if !MAIN_SPAWNING.load(Ordering::Acquire)
+                && app.get_webview_window("main").is_none()
+            {
+                webview_opt::trim_process_tree(true);
+            }
 
             updater::spawn_background_loop(app.handle().clone());
             Ok(())

@@ -54,10 +54,15 @@
     document.querySelector('meta[name="theme-color"]').content = dark ? '#131118' : '#f6f4fa';
   }
   let themeMode = readPreference('controlon-theme') || 'light';
+  settingsState.theme = themeMode;
   applyTheme(themeMode);
 
   const invoke = window.__TAURI__?.core?.invoke;
   const listen = window.__TAURI__?.event?.listen;
+  let settingsReady = !invoke;
+  let loadingSettings = false;
+  let settingsRevision = 0;
+  let settingsQueue = Promise.resolve();
   const duplicateStartupRow = document.getElementById('duplicate-startup-row');
   const fixDuplicateStartupBtn = document.getElementById('fix-duplicate-startup');
   const updateStatusText = document.getElementById('update-status-text');
@@ -101,19 +106,28 @@
     }
   }
 
-  async function saveSettings(next) {
+  function saveSettings(next) {
+    if (!settingsReady) return;
     settingsState = next;
     syncSwitches();
     if (!invoke) return;
-    try {
-      settingsState = await invoke('update_settings', { next });
-      syncSwitches();
-      refreshStartupDiagnostics();
-      scheduleRefresh();
-    } catch (error) {
-      notify(String(error));
-      await loadSettings();
-    }
+
+    // Preserve the user's newest selection while an earlier save is still in flight.
+    const revision = ++settingsRevision;
+    settingsQueue = settingsQueue.then(async () => {
+      try {
+        const saved = await invoke('update_settings', { next });
+        if (revision !== settingsRevision) return;
+        settingsState = saved;
+        syncSwitches();
+        refreshStartupDiagnostics();
+        scheduleRefresh();
+      } catch (error) {
+        notify(String(error));
+        if (revision === settingsRevision) await loadSettings();
+      }
+    });
+    return settingsQueue;
   }
 
   function setLaunchStyleOpen(open, focusOption = false) {
@@ -147,6 +161,7 @@
       const key = toggle.dataset.setting;
       const value = Boolean(settingsState[key]);
       toggle.setAttribute('aria-checked', String(value));
+      toggle.disabled = !settingsReady;
     });
     const startupModeRow = document.getElementById('startup-mode-row');
     if (startupModeRow) {
@@ -154,6 +169,8 @@
       if (startupModeRow.hidden) setLaunchStyleOpen(false);
     }
     syncLaunchStyle();
+    themeButton.disabled = !settingsReady;
+    launchStyleTrigger.disabled = !settingsReady;
     if (settingsState.theme) {
       themeMode = settingsState.theme;
       writePreference('controlon-theme', themeMode);
@@ -164,9 +181,13 @@
   syncSwitches();
 
   async function loadSettings() {
-    if (!invoke) return;
+    if (!invoke || loadingSettings) return;
+    loadingSettings = true;
+    settingsReady = false;
+    syncSwitches();
     try {
       settingsState = await invoke('get_settings');
+      settingsReady = true;
       syncSwitches();
       refreshStartupDiagnostics();
       invoke('get_update_status').then(info => {
@@ -178,6 +199,8 @@
     } catch (error) {
       console.error('ControlON settings:', error);
       notify(`Could not load desktop settings: ${error}`);
+    } finally {
+      loadingSettings = false;
     }
   }
 
@@ -391,11 +414,17 @@
   }
 
   if (moreSettingsToggle && settingsDialog && closeSettingsButton) {
-    moreSettingsToggle.addEventListener('click', () => settingsDialog.showModal());
+    moreSettingsToggle.addEventListener('click', () => {
+      settingsDialog.showModal();
+      if (!settingsReady) loadSettings();
+    });
     closeSettingsButton.addEventListener('click', () => settingsDialog.close());
-    settingsDialog.addEventListener('close', () => moreSettingsToggle.focus());
+    settingsDialog.addEventListener('close', () => {
+      setLaunchStyleOpen(false);
+      moreSettingsToggle.focus();
+    });
     settingsDialog.addEventListener('keydown', event => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
         settingsDialog.close();
       }

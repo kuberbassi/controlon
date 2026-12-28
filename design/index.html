@@ -976,38 +976,6 @@
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
-    /* Responsive */
-    @media (max-width: 1120px) {
-      .hero-art { display: none; }
-      .dashboard { grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; }
-    }
-    @media (max-width: 960px) {
-      .shell { padding: 16px 20px 20px; }
-      .dashboard { grid-template-columns: 1fr; }
-      .side-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
-      .dev-credits { grid-column: 1 / -1; }
-    }
-    @media (max-width: 680px) {
-      .shell { padding: 12px 16px 20px; gap: 16px; }
-      .brand-mark { width: 28px; height: 28px; flex-basis: 28px; }
-      .brand-wordmark { font-size: 18px; }
-      .host-state { display: none; }
-      .theme-button #theme-label { display: none; }
-      .theme-button { width: 36px; justify-content: center; padding: 0; }
-      .intro { align-items: flex-start; flex-direction: column; gap: 16px; }
-      .intro .primary-button { width: 100%; }
-      .controller-grid, .health-strip, .side-column { grid-template-columns: 1fr; }
-      .controller-card { min-height: 184px; }
-      .toast { right: 16px; bottom: 16px; left: 16px; width: auto; max-width: none; }
-    }
-    @media (max-height: 760px) and (min-width: 681px) {
-      .shell { padding-top: 16px; padding-bottom: 16px; gap: 16px; }
-      .intro { padding: 4px 0; }
-      .controller-card { min-height: 180px; padding: 16px; gap: 12px; }
-      .health-item { padding: 12px 16px; }
-      .side-card { padding: 16px; }
-      .setting-row, .setting-subrow { min-height: 48px; padding: 8px 0; }
-    }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         scroll-behavior: auto !important;

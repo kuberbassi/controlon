@@ -15,7 +15,7 @@ const VALUE_NAME: &str = "ControlON";
 #[cfg(windows)]
 const LEGACY_VALUE_NAMES: &[&str] = &["ControlON", "controlon-desktop"];
 
-/// Builds the quoted Windows Run command string for silent tray startup.
+/// Builds the quoted Windows Run command string for sign-in startup.
 pub fn build_run_command(exe_path: &Path) -> String {
     format!("\"{}\" {AUTOSTART_ARG}", exe_path.display())
 }
@@ -30,6 +30,11 @@ where
         let s = arg.as_ref();
         s == AUTOSTART_ARG || s == LEGACY_TRAY_ARG
     })
+}
+
+/// A direct launch always opens the app. Sign-in launches follow the saved style.
+pub fn should_show_window(from_startup: bool, start_in_tray: bool) -> bool {
+    !from_startup || !start_in_tray
 }
 
 #[cfg(windows)]
@@ -221,6 +226,15 @@ mod imp {
     }
 
     pub fn set_enabled(enable: bool) -> Result<(), String> {
+        configure_registration(enable, true)
+    }
+
+    // Repair the path without overriding a startup disable selected in Windows Settings.
+    pub fn ensure_registered() -> Result<(), String> {
+        configure_registration(true, false)
+    }
+
+    fn configure_registration(enable: bool, explicit: bool) -> Result<(), String> {
         // Always clean up legacy HKLM or old value-name entries so duplicates cannot survive.
         let _ = cleanup_machine_entries();
         for legacy in LEGACY_VALUE_NAMES {
@@ -273,7 +287,11 @@ mod imp {
                 ));
             }
 
-            // Ensure Task Manager StartupApproved override marks this HKCU entry enabled if key exists.
+            if !explicit {
+                return Ok(());
+            }
+
+            // Explicitly enabling startup also updates Windows StartupApproved.
             let approved_w = encode_wide_z(STARTUP_APPROVED_SUBKEY);
             let mut approved_key: HKEY = std::ptr::null_mut();
             let approved_open = unsafe {
@@ -317,10 +335,6 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    pub fn cleanup_machine_entries() -> bool {
-        true
-    }
-
     pub fn has_machine_run_entry() -> bool {
         false
     }
@@ -333,13 +347,17 @@ mod imp {
         Ok(())
     }
 
+    pub fn ensure_registered() -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn is_enabled() -> Result<bool, String> {
         Ok(false)
     }
 }
 
 pub use imp::{
-    cleanup_machine_entries, has_machine_run_entry, is_enabled, remove_machine_entries_elevated,
+    ensure_registered, has_machine_run_entry, is_enabled, remove_machine_entries_elevated,
     set_enabled,
 };
 
@@ -360,11 +378,25 @@ mod tests {
     }
 
     #[test]
+    fn startup_style_only_applies_to_sign_in_launches() {
+        assert!(!should_show_window(true, true));
+        assert!(should_show_window(true, false));
+        assert!(should_show_window(false, true));
+        assert!(should_show_window(false, false));
+    }
+
+    #[test]
     fn detects_autostart_and_legacy_tray_flag_exact_match() {
         assert!(has_autostart_arg(["controlon-desktop.exe", "--autostart"]));
         assert!(has_autostart_arg(["controlon-desktop.exe", "--tray"]));
         assert!(!has_autostart_arg(["controlon-desktop.exe"]));
-        assert!(!has_autostart_arg(["controlon-desktop.exe", "--autostart-extra"]));
-        assert!(!has_autostart_arg(["controlon-desktop.exe", "--tray-extra"]));
+        assert!(!has_autostart_arg([
+            "controlon-desktop.exe",
+            "--autostart-extra"
+        ]));
+        assert!(!has_autostart_arg([
+            "controlon-desktop.exe",
+            "--tray-extra"
+        ]));
     }
 }

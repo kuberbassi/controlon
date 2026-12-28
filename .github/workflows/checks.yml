@@ -28,6 +28,12 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Check desktop startup policy
+        if: runner.os == 'Linux'
+        run: |
+          rustc --edition=2021 --test src-tauri/src/startup.rs -o "$RUNNER_TEMP/controlon-startup-tests"
+          "$RUNNER_TEMP/controlon-startup-tests"
+
       - name: Check the format
         run: cargo fmt --manifest-path controlon-core/Cargo.toml -- --check
 

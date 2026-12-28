@@ -277,25 +277,25 @@ class ControllerPadView(context: Context) : View(context) {
         val radius = max(w, h).coerceAtLeast(1).toFloat()
         bgShader = LinearGradient(
             0f, 0f, w.toFloat(), h.toFloat(),
-            intArrayOf(0xff36294d.toInt(), 0xff1f192e.toInt(), 0xff100e19.toInt()),
+            intArrayOf(0xff493069.toInt(), 0xff2f2047.toInt(), 0xff171024.toInt()),
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP,
         )
         highlightShader = RadialGradient(
             w * 0.82f, h * 0.12f, radius * 0.68f,
-            intArrayOf(0x776c509f, 0x005e37b2),
+            intArrayOf(0x99734eca.toInt(), 0x00734eca),
             null,
             Shader.TileMode.CLAMP,
         )
         idleShader = LinearGradient(
             0f, 0f, w.toFloat(), h.toFloat(),
-            intArrayOf(0xffe2d3f6.toInt(), 0xfff4effb.toInt(), 0xffd1c9e9.toInt()),
+            intArrayOf(0xffaa8be9.toInt(), 0xffc2a9f1.toInt(), 0xffe5d9fb.toInt()),
             floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP,
         )
         idleHighlightShader = RadialGradient(
             w * 0.84f, h * 0.12f, radius * 0.65f,
-            intArrayOf(0x88bfa6ef.toInt(), 0x00c9b6f0),
+            intArrayOf(0x88946fdc.toInt(), 0x00946fdc),
             null,
             Shader.TileMode.CLAMP,
         )
