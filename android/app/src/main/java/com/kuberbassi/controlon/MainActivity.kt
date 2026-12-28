@@ -1109,6 +1109,12 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         }
         creditsRow.addView(authorRow, LinearLayout.LayoutParams(0, -2, 1f))
         creditsRow.addView(
+            makeIconPill(R.drawable.ic_phosphor_globe, "ControlON website") {
+                openExternalUrl("https://controlon.kuberbassi.com/", "website")
+            },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) },
+        )
+        creditsRow.addView(
             makeIconPill(R.drawable.ic_phosphor_github, "ControlON on GitHub") { openGitHubRepo() },
             LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) },
         )
