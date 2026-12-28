@@ -25,13 +25,19 @@ html.lenis.lenis-smooth { scroll-behavior: auto !important; }
 body {
   margin: 0;
   min-width: 0;
+  --hero-gradient-height: clamp(860px, 125svh, 1400px);
   background-color: var(--page);
   background-image:
     var(--grain),
+    linear-gradient(to bottom, transparent 45%, var(--page)),
     radial-gradient(ellipse at 85% 10%, #503078, transparent 65%),
     linear-gradient(155deg, #2b1b42, #231733 42%, var(--page) 95%);
-  background-size: 128px 128px, 100% 950px, 100% 950px;
-  background-repeat: repeat, no-repeat, no-repeat;
+  background-size:
+    128px 128px,
+    100% var(--hero-gradient-height),
+    100% var(--hero-gradient-height),
+    100% var(--hero-gradient-height);
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat;
   color: #f6f1ff;
   font-family: Flex, system-ui, sans-serif;
   overflow-x: clip;
