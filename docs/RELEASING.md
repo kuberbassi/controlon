@@ -52,3 +52,10 @@ node scripts/release/next-version.mjs patch   # or minor / major
 # Stamp a version across all project files
 node scripts/release/set-version.mjs 2.0.4
 ```
+
+
+## Ed25519 Checksum Signing Public Key
+Releases automatically sign `checksums-sha256.txt` → `checksums-sha256.txt.sig` using the repository's `UPDATE_SIGNING_PRIVATE_KEY` secret. Verify with:
+```sh
+node scripts/release/sign-checksums.mjs --verify checksums-sha256.txt checksums-sha256.txt.sig MCowBQYDK2VwAyEABxRLhIzUiyrRGBM/SlYytwewYHewoLOmLs10JkurLFg=
+```
