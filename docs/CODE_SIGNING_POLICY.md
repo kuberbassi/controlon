@@ -1,8 +1,8 @@
 # Code signing policy
 
-Windows Authenticode code signing via SignPath Foundation is **planned / pending approval**. Until approved, Windows installers are unsigned and verified via SHA-256 checksums (`checksums-sha256.txt`), optional Ed25519 detached signatures (`checksums-sha256.txt.sig`), and GitHub Artifact Attestations.
+Windows installers are currently **unsigned** (free open-source code signing via SignPath Foundation is deferred until the project reaches broader public visibility) and are verified via SHA-256 checksums (`checksums-sha256.txt`), optional Ed25519 detached signatures (`checksums-sha256.txt.sig`), and GitHub Artifact Attestations.
 
-Once approved:
+If SignPath Foundation is approved in the future:
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
 ## Team roles
