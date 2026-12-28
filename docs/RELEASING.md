@@ -16,6 +16,13 @@ Other workflows:
 - `windows.yml` / `android.yml`: CI preview builds (no release publishing).
 - `site.yml`: GitHub Pages deployment for `site/`.
 
+## Artifact storage
+
+Fresh CI output goes into the ignored `release-assets/` directory. The
+release commit stages only versioned source files; installers and checksums
+remain attached to GitHub Releases. Locally retained historical files belong
+under the ignored `artifacts/archive/` directory.
+
 ## Standard release artifacts
 
 - `ControlON-X.Y.Z-windows-x64-setup.exe`

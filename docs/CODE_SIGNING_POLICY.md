@@ -22,4 +22,4 @@ Network activity is limited to:
 ## Uninstallation
 Windows per-user installs can be removed cleanly via **Windows Settings → Apps → Installed apps → ControlON → Uninstall**. Android builds can be uninstalled via standard Android app settings.
 
-For security reporting, see [SECURITY.md](SECURITY.md).
+For security reporting, see [SECURITY.md](../SECURITY.md).

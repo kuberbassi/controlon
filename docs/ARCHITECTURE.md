@@ -99,5 +99,5 @@ The Rust core tests cover encrypted peer exchange, tampering, replay, stale
 sessions, phone-to-slot ownership, reverse-order reconnects, timeout release
 and independent rumble routes. Those tests verify core behavior, not physical
 phone-to-PC gameplay, driver compatibility across all systems or measured
-latency. See [docs/LOCAL_TESTING.md](docs/LOCAL_TESTING.md) for the device
+latency. See [LOCAL_TESTING.md](LOCAL_TESTING.md) for the device
 checks that still matter before relying on a setup.

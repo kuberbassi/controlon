@@ -1,2 +1,0 @@
-d4ae41aca144f9dfb132e017e13a420104db6fcb46639e0408ba055ac1135362  ControlON-2.0.11-windows-x64-setup.exe
-73bd725e323f6b4c7078bddee91b10a9812dd36ec980674f1c7a75782d1851c4  ControlON-2.0.11-android-universal.apk

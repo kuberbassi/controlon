@@ -18,6 +18,10 @@ windows/*/bin/
 windows/*/obj/
 artifacts/*.exe
 artifacts/*.apk
+artifacts/*.idsig
+artifacts/*.sig
+artifacts/archive/
+release-assets/
 site/dist/
 src-tauri/.tauri/*.key
 src-tauri/.tauri/*.key.password

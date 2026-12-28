@@ -8,8 +8,8 @@ repository root.
 
 | Platform | CI validation | Release artifact | Release signing |
 | --- | --- | --- | --- |
-| Android | Debug APK uploaded as a workflow artifact | Build the signed APK locally and attach it to the GitHub Release | Existing local keystore; never commit it |
-| Windows | Preview NSIS installer uploaded as a workflow artifact | Publishing a GitHub Release builds signed artifacts when the Actions key is configured; otherwise validates signed assets attached before publishing | Local key or GitHub Actions secrets |
+| Android | Signed APK uploaded as a workflow artifact | Automated release builds and publishes a signed APK | Stable keystore from GitHub Actions secrets |
+| Windows | Preview NSIS installer uploaded as a workflow artifact | Automated release builds and publishes a Windows installer | SHA-256 checksums and GitHub Artifact Attestations |
 
 ## Versioning
 
@@ -24,13 +24,13 @@ same `vX.Y.Z` GitHub tag, for example `v2.0.0`.
 
 ### CI build
 
-`.github/workflows/android.yml` builds a **debug APK**, not a signed release.
+`.github/workflows/android.yml` builds a **signed release APK** for pull requests and manual workflow runs.
 It runs on Windows with Rust's `aarch64-linux-android` target, Temurin JDK 21,
 Android platform 36, NDK `27.2.12479018`, and the Gradle version pinned in
 `android/gradle/wrapper/gradle-wrapper.properties`. It invokes the Gradle
-wrapper through `scripts/android-build.ps1 -Variant Debug` and uploads
-`android/app/build/outputs/apk/debug/app-debug.apk` as the
-`controlon-android-debug` workflow artifact. It does not publish a GitHub
+wrapper through `scripts/android-build.ps1 -Variant Release` and uploads
+`android/app/build/outputs/apk/release/app-release.apk` as the
+`controlon-android-release` workflow artifact. It does not publish a GitHub
 Release.
 
 ### Signed release APK
@@ -62,14 +62,13 @@ uploading:
   verify .\android\app\build\outputs\apk\release\app-release.apk
 ```
 
-The workflow currently does not build or upload this release variant; build
-and upload the signed APK separately.
+The automated release workflow builds the signed APK using the configured Android signing secrets. See [RELEASING.md](RELEASING.md).
 
 ## Windows
 
 ### CI preview build
 
-For pushes to `main`, pull requests, or `workflow_dispatch`,
+For pull requests or `workflow_dispatch`,
 `.github/workflows/windows.yml` installs Node 22, .NET 10, and NSIS, runs
 `npm.cmd ci`, publishes the ViGEm helper, then builds with
 `src-tauri/tauri.preview.conf.json`. The resulting NSIS installer is uploaded
@@ -100,11 +99,11 @@ is the x64 SDK and put its directory first on `PATH`.
 
 The automated release pipeline lives in `.github/workflows/release.yml` and
 publishes both Windows and Android artifacts together with SHA-256 checksums.
-See [docs/RELEASING.md](docs/RELEASING.md) for current versioning, secrets, and
+See [RELEASING.md](RELEASING.md) for current versioning, secrets, and
 manual release triggers.
 
 To check a connected phone before testing, run `adb devices -l`. Only test or
 publish after the APK installs and the controller, gyro, touch-release, and
 rumble behavior have been checked on-device.
 
-For Rust core commands, see [`docs/BUILDING.md`](docs/BUILDING.md).
+For Rust core commands, see [BUILDING.md](BUILDING.md).

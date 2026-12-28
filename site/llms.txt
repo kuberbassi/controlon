@@ -6,8 +6,8 @@ Windows games over local Wi-Fi.
 - Website: https://controlon.kuberbassi.com/
 - GitHub: https://github.com/kuberbassi/controlon
 - Releases: https://github.com/kuberbassi/controlon/releases/latest
-- Architecture: https://github.com/kuberbassi/controlon/blob/main/ARCHITECTURE.md
-- CON1 protocol: https://github.com/kuberbassi/controlon/blob/main/PROTOCOL.md
+- Architecture: https://github.com/kuberbassi/controlon/blob/main/docs/ARCHITECTURE.md
+- CON1 protocol: https://github.com/kuberbassi/controlon/blob/main/docs/PROTOCOL.md
 
 ## How it works
 

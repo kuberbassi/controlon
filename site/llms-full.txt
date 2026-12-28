@@ -26,7 +26,7 @@ touch controls and motion sensors are processed on Android.
 
 The host protects paired-phone secrets with Windows DPAPI; Android protects its
 device secret with an Android Keystore-backed AES-GCM key. The network path has
-no cloud relay. See `ARCHITECTURE.md` and `PROTOCOL.md` for details.
+no cloud relay. See `docs/ARCHITECTURE.md` and `docs/PROTOCOL.md` for details.
 
 ## Four-player isolation and recovery
 

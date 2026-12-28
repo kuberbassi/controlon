@@ -98,8 +98,27 @@ Set-Location android
 
 See [docs/BUILDING.md](docs/BUILDING.md) for signing, prerequisites, and workflow details.
 
-For implementation details, see [ARCHITECTURE.md](ARCHITECTURE.md) and
-[PROTOCOL.md](PROTOCOL.md).
+For implementation details, see [ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+[PROTOCOL.md](docs/PROTOCOL.md).
+
+## Project structure
+
+| Folder | Purpose |
+| --- | --- |
+| `android/` | Android controller app |
+| `android-native/` | Android Rust JNI bridge |
+| `controlon-core/` | Shared Rust protocol and controller logic |
+| `src-tauri/` | Windows companion host |
+| `design/` | Desktop interface |
+| `windows/` | .NET ViGEm bridge |
+| `site/` | Project website |
+| `docs/` | Architecture, protocol, build, release and security documentation |
+| `scripts/` | Build and release utilities |
+| `.github/workflows/` | Automated checks and releases |
+
+GitHub Actions writes new installers to the ignored `release-assets/` directory.
+Local historical artifacts can be kept under `artifacts/archive/`.
+
 
 
 Copyright © 2026 Kuber Bassi. Original project source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Third-party components and assets retain their own licenses and notices.
@@ -107,4 +126,4 @@ Copyright © 2026 Kuber Bassi. Original project source code is licensed under th
 
 ## Code signing policy
 
-See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing status, team roles, privacy policy, and verification details. Windows installers are currently verified with SHA-256 checksums and GitHub Artifact Attestations; free SignPath Foundation signing is planned / pending approval.
+See [CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md) for signing status, team roles, privacy policy, and verification details. Windows installers are currently verified with SHA-256 checksums and GitHub Artifact Attestations; free SignPath Foundation signing is planned / pending approval.

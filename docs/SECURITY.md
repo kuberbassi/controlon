@@ -12,12 +12,10 @@ Windows PC. It has no telemetry service.
 - Each phone has a stable player slot and a unique live session ID.
 - A lost or expired connection releases its virtual gamepad to neutral.
 
-## Not finished
+## Device key storage
 
-The network listener, pairing UI, and secret storage are not implemented. The
-Windows app must protect device keys with DPAPI. The Android app must use
-Android Keystore. The protocol is not end-to-end deployed yet; do not expose a
-network listener or claim the app is secure until those pieces are connected
-and verified.
+Windows stores paired-phone keys using DPAPI and Android protects pairing data
+with Android Keystore. The network and pairing flow are documented in
+[ARCHITECTURE.md](ARCHITECTURE.md) and [PROTOCOL.md](PROTOCOL.md).
 
-Report suspected security issues privately to `@kuberbassi` through GitHub.
+For vulnerability reporting, follow the [security policy](../SECURITY.md).

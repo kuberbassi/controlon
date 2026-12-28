@@ -1,7 +1,7 @@
 # Build
 
 For the Android and Windows CI pipelines and release procedures, see
-[`../BUILD.md`](../BUILD.md).
+[BUILD_PIPELINES.md](BUILD_PIPELINES.md).
 
 ## Rust core
 
@@ -34,7 +34,7 @@ key as the installed APK.
 `windows/ControlON.Windows.csproj` targets .NET 10 and uses
 `Nefarius.ViGEm.Client` to communicate with ViGEmBus. Install the ViGEmBus
 driver separately on Windows before connecting a phone. The helper is
-published as a self-contained Native AOT executable:
+published as a self-contained single-file executable:
 
 ```powershell
 dotnet publish windows/ControlON.ViGEmHost/ControlON.ViGEmHost.csproj `
