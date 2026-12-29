@@ -20,8 +20,8 @@ android {
         applicationId = "com.kuberbassi.controlon.next"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2000013
-        versionName = "2.0.13"
+        versionCode = 2000014
+        versionName = "2.0.14"
         buildConfigField("String", "GITHUB_REPOSITORY", "\"kuberbassi/controlon\"")
     }
 
