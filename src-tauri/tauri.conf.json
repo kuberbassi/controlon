@@ -29,6 +29,7 @@
     "targets": [
       "nsis"
     ],
+    "publisher": "Kuber Bassi",
     "resources": {
       "../windows/ControlON.ViGEmHost/bin/Release/net10.0-windows10.0.26100.0/win-x64/publish/ControlON.ViGEmHost.exe": "bin/ControlON.ViGEmHost.exe"
     },
