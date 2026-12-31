@@ -4,6 +4,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+fn default_host_port() -> u16 {
+    39137
+}
+
+fn default_bind_address() -> String {
+    "0.0.0.0".to_owned()
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
@@ -14,6 +22,10 @@ pub struct AppSettings {
     pub portable_settings: bool,
     pub auto_update: bool,
     pub theme: String,
+    #[serde(default = "default_host_port")]
+    pub host_port: u16,
+    #[serde(default = "default_bind_address")]
+    pub bind_address: String,
 }
 
 impl Default for AppSettings {
@@ -26,6 +38,8 @@ impl Default for AppSettings {
             portable_settings: false,
             auto_update: true,
             theme: "light".to_owned(),
+            host_port: default_host_port(),
+            bind_address: default_bind_address(),
         }
     }
 }
