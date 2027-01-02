@@ -21,7 +21,6 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.text.InputType
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -33,6 +32,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private lateinit var client: ControllerClient
     private lateinit var pairingStore: PairingStore
     private lateinit var pad: ControllerPadView
+    private lateinit var uiHaptics: UiHaptics
     private lateinit var connectPill: MaterialButton
     private lateinit var settingsPill: MaterialButton
     private lateinit var editBar: LinearLayout
@@ -129,8 +130,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 .putFloat("gyro_bias_y", gyroBiasY)
                 .putFloat("gyro_bias_z", gyroBiasZ)
                 .apply()
+            uiHaptics.success()
             Toast.makeText(this, "Gyroscope calibrated", Toast.LENGTH_SHORT).show()
         } else {
+            uiHaptics.error()
             Toast.makeText(this, "Could not calibrate. Keep the phone still and try again.", Toast.LENGTH_LONG).show()
         }
         updateGyroRegistration()
@@ -143,6 +146,20 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
         pairingStore = PairingStore(this)
         loadPreferences()
+        uiHaptics = UiHaptics(
+            context = this,
+            isEnabled = { touchHapticsEnabled && lastRumbleAmp == 0 && !gyroCalibrationActive },
+            strength = { touchHapticStrength },
+            boost = { maxHapticsEnabled },
+        )
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                uiHaptics.dismiss()
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
+        })
         pad = ControllerPadView(this).apply {
             listener = this@MainActivity
             val prefs = getPreferences(Context.MODE_PRIVATE)
@@ -178,7 +195,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val now = SystemClock.elapsedRealtime()
         if (showUpToDate && now - lastUpdateCheckAtMs < 2_500L) return
         if (updateDialog?.isShowing == true) {
-            if (showUpToDate) updateDialog?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (showUpToDate) uiHaptics.tick()
             return
         }
         updateCheckInFlight = true
@@ -194,10 +211,12 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 when (result) {
                     is AppUpdater.InstallResult.UpToDate -> {
                         if (showUpToDate) {
+                            uiHaptics.success()
                             Toast.makeText(this, "ControlON is up to date.", Toast.LENGTH_SHORT).show()
                         }
                     }
                     is AppUpdater.InstallResult.InstallStarted -> {
+                        uiHaptics.success()
                         Toast.makeText(this, "Installing verified update…", Toast.LENGTH_SHORT).show()
                     }
                     is AppUpdater.InstallResult.PermissionRequired -> {
@@ -218,6 +237,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                     }
                     is AppUpdater.InstallResult.Failed -> {
                         if (showUpToDate) {
+                            uiHaptics.error()
                             showUpdateDialog(
                                 title = "Update failed",
                                 message = "${result.message}\n\nYou can also download the latest version from the GitHub release page.",
@@ -242,9 +262,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 val builder = MaterialAlertDialogBuilder(this)
                     .setTitle(title)
                     .setMessage(message)
-                    .setNeutralButton("Later", null)
+                    .setNeutralButton("Later") { _, _ -> uiHaptics.dismiss() }
                 if (offerAllowPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     builder.setPositiveButton("Allow auto-update") { _, _ ->
+                        uiHaptics.confirm()
                         runCatching {
                             val intent = Intent(
                                 android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -252,6 +273,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                             )
                             startActivity(intent)
                         }.onFailure { error ->
+                            uiHaptics.error()
                             Toast.makeText(
                                 this,
                                 "Could not open install settings: ${error.localizedMessage}",
@@ -260,10 +282,12 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                         }
                     }
                     builder.setNegativeButton("Release page") { _, _ ->
+                        uiHaptics.tap()
                         openLatestReleasePage(releaseUrl)
                     }
                 } else {
                     builder.setPositiveButton("Open release page") { _, _ ->
+                        uiHaptics.tap()
                         openLatestReleasePage(releaseUrl)
                     }
                 }
@@ -324,6 +348,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
         // Compact pill sitting cleanly in the gap between LB and Guide
         connectPill = makePillButton("Connect") {
+            uiHaptics.tap()
             if (connected) showConnectedMenu() else showConnectDialog()
         }
         val leftParams = FrameLayout.LayoutParams(-2, dp(32)).apply {
@@ -334,7 +359,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         root.addView(connectPill, leftParams)
 
         // Compact Settings pill sitting in the gap between Guide and RB
-        settingsPill = makePillButton("Settings") { showSettingsDialog() }
+        settingsPill = makePillButton("Settings") {
+            uiHaptics.tap()
+            showSettingsDialog()
+        }
         val rightParams = FrameLayout.LayoutParams(-2, dp(32)).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             topMargin = dp(8)
@@ -353,10 +381,20 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 cornerRadius = dp(14).toFloat()
             }
             setPadding(dp(10), dp(6), dp(10), dp(6))
-            addView(makeSmallAction("Smaller") { pad.adjustSelectedGroupScale(-0.08f) })
-            addView(makeSmallAction("Larger") { pad.adjustSelectedGroupScale(0.08f) })
-            addView(makeSmallAction("Reset") { pad.resetCustomLayout() })
+            addView(makeSmallAction("Smaller") {
+                uiHaptics.tick()
+                pad.adjustSelectedGroupScale(-0.08f)
+            })
+            addView(makeSmallAction("Larger") {
+                uiHaptics.tick()
+                pad.adjustSelectedGroupScale(0.08f)
+            })
+            addView(makeSmallAction("Reset") {
+                uiHaptics.confirm()
+                pad.resetCustomLayout()
+            })
             addView(makeSmallAction("Done") {
+                uiHaptics.success()
                 pad.editLayoutMode = false
                 visibility = View.GONE
             })
@@ -408,7 +446,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     private fun bindTouchHaptics(view: View) {
         if (view !is Slider && view !is EditText && view !is ScrollView &&
-            view !is NestedScrollView && view.isClickable
+            view !is NestedScrollView && view !is MaterialSwitch && view.isClickable
         ) {
             view.setOnTouchListener { target, event ->
                 when (event.actionMasked) {
@@ -419,13 +457,6 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         target.animate().cancel()
                         target.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
-                        if (event.actionMasked == MotionEvent.ACTION_UP && target.isEnabled && touchHapticsEnabled && lastRumbleAmp == 0 && !gyroCalibrationActive) {
-                            if (maxHapticsEnabled) {
-                                triggerTouchTick(isDrag = true)
-                            } else {
-                                target.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                            }
-                        }
                     }
                 }
                 false
@@ -438,6 +469,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     private fun MaterialAlertDialogBuilder.showWithTouchHaptics(): AlertDialog {
         val dialog = create()
+        dialog.setOnCancelListener { uiHaptics.dismiss() }
         dialog.setOnShowListener {
             dialog.window?.decorView?.let(::bindTouchHaptics)
         }
@@ -451,6 +483,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }.onFailure { error ->
+            uiHaptics.error()
             Toast.makeText(
                 this,
                 "Could not open $label: ${error.localizedMessage}",
@@ -483,13 +516,19 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 )
             ) { _, which ->
                 when (which) {
-                    0 -> showSettingsDialog()
+                    0 -> {
+                        uiHaptics.tap()
+                        showSettingsDialog()
+                    }
                     1 -> testRumble()
-                    2 -> openGitHubRepo()
+                    2 -> {
+                        uiHaptics.tap()
+                        openGitHubRepo()
+                    }
                     3 -> client.disconnect()
                 }
             }
-            .setNegativeButton("Close", null)
+            .setNegativeButton("Close") { _, _ -> uiHaptics.dismiss() }
             .showWithTouchHaptics()
     }
 
@@ -535,6 +574,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             insetLeft = 0
             insetRight = 0
             setOnClickListener {
+                uiHaptics.confirm()
                 connectDialog?.dismiss()
                 launchQrScanner()
             }
@@ -592,10 +632,12 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             setOnClickListener {
                 val host = manualHost.text.toString().trim()
                 if (host.isBlank()) {
+                    uiHaptics.error()
                     manualHost.error = "Enter a PC address"
                     manualHost.requestFocus()
                     return@setOnClickListener
                 }
+                uiHaptics.confirm()
                 manualHost.error = null
                 pairingStore.saveLastHost(host)
                 startConnect(host, manualCode.text.toString().trim())
@@ -608,6 +650,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             topMargin = dp(8)
         })
         manualToggle.setOnClickListener {
+            uiHaptics.snap()
             val open = manualBox.visibility != View.VISIBLE
             manualBox.visibility = if (open) View.VISIBLE else View.GONE
             manualToggle.text = if (open) "Hide manual entry" else "Use IP address"
@@ -628,6 +671,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 insetLeft = 0
                 insetRight = 0
                 setOnClickListener {
+                    uiHaptics.confirm()
                     pairingStore.clearDeviceSecret()
                     connectPill.text = "Connect"
                     showConnectDialog()
@@ -645,9 +689,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val builder = MaterialAlertDialogBuilder(this)
             .setTitle("Connect to PC")
             .setView(scrollView)
-            .setNegativeButton("Close", null)
+            .setNegativeButton("Close") { _, _ -> uiHaptics.dismiss() }
 
         val dialog = builder.create()
+        dialog.setOnCancelListener { uiHaptics.dismiss() }
         connectDialog = dialog
         dialog.show()
         dialog.window?.decorView?.let(::bindTouchHaptics)
@@ -685,6 +730,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                         insetLeft = 0
                         insetRight = 0
                         setOnClickListener {
+                            uiHaptics.confirm()
                             val joined = host.endpoints.joinToString(",")
                             pairingStore.saveLastHost(joined)
                             dialog.dismiss()
@@ -752,6 +798,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             "Touch haptics",
             "Vibrate when pressing controls.",
             touchHapticsEnabled,
+            playDefaultHaptic = false,
         ) { enabled ->
             touchHapticsEnabled = enabled
             prefs.edit().putBoolean("touch_haptics", enabled).apply()
@@ -766,11 +813,16 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             "Stronger touch feedback",
             "Use stronger and longer touch pulses. Game rumble has its own tuning.",
             maxHapticsEnabled,
+            playDefaultHaptic = false,
         ) { enabled ->
             maxHapticsEnabled = enabled
             pad.maxHapticsEnabled = enabled
             prefs.edit().putBoolean("max_haptics", enabled).apply()
-            if (enabled && touchHapticsEnabled) triggerTouchTick(isDrag = false)
+            if (enabled && touchHapticsEnabled) {
+                triggerTouchTick(isDrag = false)
+            } else {
+                uiHaptics.snap()
+            }
         }
         addSettingsSwitch(
             content,
@@ -795,6 +847,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             text = "Gyroscope · ${gyroTargetLabel(gyroTarget)}"
             isAllCaps = false
             setOnClickListener {
+                uiHaptics.tap()
                 val labels = arrayOf(
                     "Off",
                     "Gyro aim · Right Stick${if (gyroSensor == null) " · unavailable" else ""}",
@@ -810,8 +863,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                             GyroTarget.LEFT_STICK -> rotationSensor != null
                         }
                         if (!available) {
+                            uiHaptics.error()
                             Toast.makeText(this@MainActivity, "This phone does not provide that motion sensor.", Toast.LENGTH_LONG).show()
                         } else {
+                            uiHaptics.snap()
                             gyroTarget = next
                             pad.gyroTarget = next
                             prefs.edit().putInt("gyro_target", next.ordinal).apply()
@@ -825,7 +880,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                             dialog.dismiss()
                         }
                     }
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton("Cancel") { _, _ -> uiHaptics.dismiss() }
                     .showWithTouchHaptics()
             }
         }
@@ -860,6 +915,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             text = "Choose aim preset"
             isAllCaps = false
             setOnClickListener {
+                uiHaptics.tap()
                 val presets = arrayOf(
                     floatArrayOf(1.1f, 0.035f, 1.5f, 40f, 0.10f),
                     floatArrayOf(1.6f, 0.025f, 1.25f, 24f, 0.12f),
@@ -868,6 +924,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 MaterialAlertDialogBuilder(this@MainActivity)
                     .setTitle("Aim preset")
                     .setItems(arrayOf("Precision", "Balanced", "Fast")) { _, which ->
+                        uiHaptics.confirm()
                         val preset = presets[which]
                         aimSensitivitySlider.value = preset[0]
                         aimNoiseSlider.value = preset[1]
@@ -877,7 +934,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                         motionFilter.reset()
                         pad.setGyroOffset(0f, 0f)
                     }
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton("Cancel") { _, _ -> uiHaptics.dismiss() }
                     .showWithTouchHaptics()
             }
         }, matchWidth())
@@ -914,9 +971,13 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             isAllCaps = false
             setOnClickListener {
                 when (gyroTarget) {
-                    GyroTarget.OFF -> Toast.makeText(this@MainActivity, "Choose a gyroscope mode first.", Toast.LENGTH_SHORT).show()
+                    GyroTarget.OFF -> {
+                        uiHaptics.error()
+                        Toast.makeText(this@MainActivity, "Choose a gyroscope mode first.", Toast.LENGTH_SHORT).show()
+                    }
                     GyroTarget.RIGHT_STICK -> beginGyroCalibration()
                     GyroTarget.LEFT_STICK -> {
+                        uiHaptics.success()
                         steeringCenter = null
                         motionFilter.reset()
                         pad.setGyroOffset(0f, 0f)
@@ -981,11 +1042,13 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             text = "Reset controller layout"
             isAllCaps = false
             setOnClickListener {
+                uiHaptics.tap()
                 MaterialAlertDialogBuilder(this@MainActivity)
                     .setTitle("Reset controller layout?")
                     .setMessage("All control positions and sizes will return to their defaults.")
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton("Cancel") { _, _ -> uiHaptics.dismiss() }
                     .setPositiveButton("Reset") { _, _ ->
+                        uiHaptics.confirm()
                         pad.resetCustomLayout()
                         Toast.makeText(this@MainActivity, "Controller layout reset.", Toast.LENGTH_SHORT).show()
                     }
@@ -1002,17 +1065,19 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             text = "Choose player slot"
             isAllCaps = false
             setOnClickListener {
+                uiHaptics.tap()
                 val options = arrayOf("Automatic", "Player 1", "Player 2", "Player 3", "Player 4")
                 val selected = (pairingStore.preferredSlot() + 1).coerceIn(0, 4)
                 MaterialAlertDialogBuilder(this@MainActivity)
                     .setTitle("Preferred player slot")
                     .setSingleChoiceItems(options, selected) { dialog, which ->
+                        uiHaptics.snap()
                         val slot = which - 1
                         pairingStore.savePreferredSlot(slot)
                         slotLabel.text = "Preferred player slot · ${slotPrefLabel(slot)}"
                         dialog.dismiss()
                     }
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton("Cancel") { _, _ -> uiHaptics.dismiss() }
                     .showWithTouchHaptics()
             }
         }
@@ -1032,6 +1097,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             text = "Edit layout"
             isAllCaps = false
             setOnClickListener {
+                uiHaptics.confirm()
                 sheet.dismiss()
                 pad.editLayoutMode = true
                 editBar.visibility = View.VISIBLE
@@ -1051,7 +1117,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val updateButton = MaterialButton(this).apply {
             text = "Check for updates"
             isAllCaps = false
-            setOnClickListener { checkForAppUpdate(showUpToDate = true) }
+            setOnClickListener {
+                uiHaptics.tap()
+                checkForAppUpdate(showUpToDate = true)
+            }
         }
         content.addView(updateButton, matchWidth())
         val releasesButton = MaterialButton(
@@ -1061,7 +1130,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         ).apply {
             text = "Releases"
             isAllCaps = false
-            setOnClickListener { openLatestReleasePage() }
+            setOnClickListener {
+                uiHaptics.tap()
+                openLatestReleasePage()
+            }
         }
         content.addView(releasesButton, matchWidth())
 
@@ -1084,7 +1156,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                     setColor(Color.argb(24, 255, 255, 255))
                     setStroke(dp(1), Color.argb(40, 255, 255, 255))
                 }
-                setOnClickListener { onClick() }
+                setOnClickListener {
+                    uiHaptics.tap()
+                    onClick()
+                }
             }
         }
         val creditsRow = LinearLayout(this).apply {
@@ -1095,7 +1170,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val authorRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setOnClickListener { openExternalUrl("https://kuberbassi.com", "website") }
+            setOnClickListener {
+                uiHaptics.tap()
+                openExternalUrl("https://kuberbassi.com", "website")
+            }
             addView(android.widget.ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_phosphor_copyright)
                 imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.controlon_secondary))
@@ -1138,7 +1216,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val doneButton = MaterialButton(this).apply {
             text = "Done"
             isAllCaps = false
-            setOnClickListener { sheet.dismiss() }
+            setOnClickListener {
+                uiHaptics.confirm()
+                sheet.dismiss()
+            }
         }
         val sheetLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1161,6 +1242,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             })
         }
         sheet.setContentView(sheetLayout)
+        sheet.setOnCancelListener { uiHaptics.dismiss() }
         sheet.setOnShowListener {
             sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             scroll.postDelayed({ scroll.scrollTo(0, 0) }, 300L)
@@ -1185,6 +1267,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         title: String,
         summary: String,
         checked: Boolean,
+        playDefaultHaptic: Boolean = true,
         onChange: (Boolean) -> Unit,
     ): MaterialSwitch {
         val row = LinearLayout(this).apply {
@@ -1211,7 +1294,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         val toggle = MaterialSwitch(this).apply {
             isChecked = checked
             contentDescription = title
-            setOnCheckedChangeListener { _, enabled -> onChange(enabled) }
+            setOnCheckedChangeListener { _, enabled ->
+                onChange(enabled)
+                if (playDefaultHaptic) uiHaptics.snap()
+            }
         }
         row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
@@ -1241,22 +1327,11 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
             valueTo = max
             stepSize = step
             this.value = (min + kotlin.math.round((value.coerceIn(min, max) - min) / step) * step).coerceIn(min, max)
-            var lastHapticAt = 0L
             addOnChangeListener { _, next, fromUser ->
                 onChange(next)
                 label.text = "$title · ${format(next)}"
                 getPreferences(Context.MODE_PRIVATE).edit().putFloat(preferenceKey, next).apply()
-                if (fromUser) {
-                    val now = SystemClock.elapsedRealtime()
-                    if (touchHapticsEnabled && lastRumbleAmp == 0 && !gyroCalibrationActive && now - lastHapticAt >= 72L) {
-                        if (maxHapticsEnabled) {
-                            triggerTouchTick(isDrag = true)
-                        } else {
-                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        }
-                        lastHapticAt = now
-                    }
-                }
+                if (fromUser) uiHaptics.tick()
             }
         }
         layout.addView(label, matchWidth())
@@ -1272,6 +1347,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     private fun beginGyroCalibration() {
         if (gyroSensor == null) {
+            uiHaptics.error()
             Toast.makeText(this, "This phone does not provide a gyroscope.", Toast.LENGTH_LONG).show()
             return
         }
@@ -1321,11 +1397,15 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
 
     private fun showQrScannerError(detail: String) {
         if (isFinishing) return
+        uiHaptics.error()
         MaterialAlertDialogBuilder(this)
             .setTitle("QR scanner unavailable")
             .setMessage("Google Play services could not scan the code: $detail\n\nYou can still pair manually.")
-            .setPositiveButton("Manual pairing") { _, _ -> showConnectDialog() }
-            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Manual pairing") { _, _ ->
+                uiHaptics.confirm()
+                showConnectDialog()
+            }
+            .setNegativeButton("Cancel") { _, _ -> uiHaptics.dismiss() }
             .showWithTouchHaptics()
     }
 
@@ -1347,8 +1427,10 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
                 }
             }.joinToString(",")
             pairingStore.saveLastHost(candidates)
+            uiHaptics.confirm()
             startConnect(candidates, code)
         } catch (error: Exception) {
+            uiHaptics.error()
             connectPill.text = error.message ?: "Invalid QR code"
         }
     }
@@ -1380,6 +1462,7 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
         pad.setConnected(true)
         connectDialog?.dismiss()
         connectPill.text = "P${slot + 1} · Live"
+        uiHaptics.success()
         updateGyroRegistration()
     }
 
@@ -1388,18 +1471,25 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     }
 
     override fun onDisconnected(reason: String?) = runOnUiThread {
+        val wasConnected = connected
         connected = false
         pad.setConnected(false)
         updateGyroRegistration()
         stopRumble()
         connectPill.text = if (reason.isNullOrBlank()) "Disconnected · Tap to connect" else reason.take(36)
         if (!reason.isNullOrBlank() && !isFinishing) {
+            if (inForeground) uiHaptics.error()
             MaterialAlertDialogBuilder(this)
                 .setTitle("Connection notice")
                 .setMessage(reason)
-                .setPositiveButton("Retry / Scan QR") { _, _ -> showConnectDialog() }
-                .setNegativeButton("OK", null)
+                .setPositiveButton("Retry / Scan QR") { _, _ ->
+                    uiHaptics.confirm()
+                    showConnectDialog()
+                }
+                .setNegativeButton("OK") { _, _ -> uiHaptics.dismiss() }
                 .showWithTouchHaptics()
+        } else if (wasConnected && inForeground && !isFinishing) {
+            uiHaptics.dismiss()
         }
     }
 
@@ -1575,12 +1665,14 @@ class MainActivity : ComponentActivity(), ControllerClient.Listener, ControllerP
     private fun testRumble() {
         val motor = vibrator()
         if (!motor.hasVibrator()) {
+            uiHaptics.error()
             Toast.makeText(this, "This phone does not support vibration.", Toast.LENGTH_SHORT).show()
             return
         }
         if (lastRumbleAmp != 0) return
         val amplitude = InputTuning.rumbleAmplitude(45000, 36000, rumbleStrength, rumbleMix, rumbleBoost)
         if (amplitude == 0) {
+            uiHaptics.error()
             Toast.makeText(this, "Increase rumble strength to test vibration.", Toast.LENGTH_SHORT).show()
             return
         }
